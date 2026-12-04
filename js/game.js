@@ -34,7 +34,7 @@ const G = {
   painting: false, dragging: false, dragT: null,
   initOrd: [], turnIdx: -1, hasActed: {},
   atkMode: false, atkSrc: null,
-  mjNotes: '', customSpells: [],
+  mjNotes: '', customSpells: [], rules: {},
   voiceEnabled: false, woundTarget: null
 };
 
@@ -138,6 +138,23 @@ function commit() {
 }
 
 const canEdit = (ch) => !!ch && (G.isMJ || ch.owner === G.currentUser);
+
+/* Droits des joueurs, réglés par le MJ pour chaque session. `on` : valeur de départ. */
+const PLAYER_RIGHTS = [
+  { key: 'gold',  on: false, name: 'Modifier leur argent',            txt: 'Or, argent et cuivre, depuis l\'onglet de la bourse.' },
+  { key: 'xp',    on: false, name: 'Ajouter de l\'expérience',        txt: 'Bouton « XP » sur la fiche. Assez d\'XP fait monter de niveau.' },
+  { key: 'level', on: false, name: 'Monter de niveau',                txt: 'Bouton « Niveau +1 » sur la fiche.' },
+  { key: 'loot',  on: false, name: 'Tirer un butin au hasard',        txt: 'Bouton « Butin » sur la fiche : de l\'or et un objet.' },
+  { key: 'heal',  on: true,  name: 'Se soigner d\'un clic',           txt: 'Hors combat seulement. Les potions et les sorts marchent toujours.' },
+  { key: 'slots', on: true,  name: 'Cocher leurs emplacements de sorts', txt: 'Sinon, seuls les sorts lancés et les repos les changent.' },
+  { key: 'cond',  on: true,  name: 'Changer leurs états',             txt: 'Empoisonné, gelé, béni… depuis leur jeton.' },
+  { key: 'give',  on: true,  name: 'Se donner de l\'or et des objets', txt: 'Entre personnages de la table.' },
+  { key: 'shop',  on: true,  name: 'Acheter et vendre',               txt: 'Boutiques et auberge.' }
+];
+const ruleOn = (key) => (typeof G.rules[key] === 'boolean' ? G.rules[key] : PLAYER_RIGHTS.find((r) => r.key === key).on);
+const may = (key) => G.isMJ || ruleOn(key);
+/** Comme may(), avec un message en cas de refus. */
+const allowed = (key) => may(key) || void notif('🔒 Le MJ ne l\'autorise pas.');
 const tokById = (id) => G.tokens.find((t) => t.id === id);
 const accountDB = () => _dbCache || readLocalDB();
 const myAccount = () => accountDB().users[G.currentUser];
@@ -633,6 +650,7 @@ function refreshList() {
 
 /** Redessine la fiche de droite, sauf si l'utilisateur est en train d'y écrire. */
 function refreshSheet() {
+  if (qs('rules-droits').classList.contains('on')) renderRights();
   const el = document.activeElement;
   if (el && el.closest('.rp') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
   showChar(); renderSpellsTab(); renderGoldTab();
@@ -841,8 +859,8 @@ function moveSpeed(ch) {
 const moveLeft = (t) => Math.max(0, moveSpeed(G.chars[t.id]) - (+G.hasActed['mv_' + t.id] || 0));
 
 /** Cases que le jeton peut atteindre ce tour : Map(index de case → distance). Murs, portes fermées et ennemis bloquent. */
-function moveReach(t) {
-  const W = WORLD.w, walls = solidCells(), max = moveLeft(t), from = t.gridY * W + t.gridX, reach = new Map([[from, 0]]), queue = [from];
+function moveReach(t, max = moveLeft(t)) {
+  const W = WORLD.w, walls = solidCells(), from = t.gridY * W + t.gridX, reach = new Map([[from, 0]]), queue = [from];
   G.tokens.forEach((k) => { if (k.type === 'monster' && k.hp > 0 && !fogHides(k)) walls.add(k.gridY * W + k.gridX); });
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q], d = reach.get(i) + 1, x = i % W, y = (i - x) / W;
@@ -1101,11 +1119,13 @@ function onMapDown(e) {
     if (t && me && t.id === me.id) {
       const stuck = condWith(me, 'lock') || condWith(me, 'root');
       if (stuck) return notif(`⚠ ${stuck.name} : impossible de bouger.`);
+      if (me.hp <= 0) return notif('⚠ Vous êtes à terre : il faut vous soigner.');
       if (G.initOrd.length) {
         if (currentTurnId() !== me.id) return notif('⚠ Pas votre tour !');
         if (!moveLeft(me)) return notif('⚠ Déplacement épuisé pour ce tour.');
         G.reach = moveReach(me);
       }
+      G.walk = G.reach || (solidCells().has(me.gridY * WORLD.w + me.gridX) ? null : moveReach(me, Infinity));      // hors combat : tout ce qui est accessible à pied
       G.dragging = true; G.dragT = t;
     }
     else if (t && t.type === 'monster') { if (t.boss) showBoss(t); else tryPlayerAttack(t); }
@@ -1122,7 +1142,7 @@ function onMapMove(e) {
   const t = G.dragT;
   if (gx === t.gridX && gy === t.gridY) return;
   if (!inWorld(gx, gy)) return;
-  if (!G.isMJ && (G.reach ? !G.reach.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
+  if (!G.isMJ && (G.walk ? !G.walk.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
   if (G.tokens.some((k) => k !== t && k.guard !== t.id && k.gridX === gx && k.gridY === gy)) return;
   t.gridX = gx; t.gridY = gy; _dragMoved = true;
   renderAll();
@@ -1141,7 +1161,7 @@ function onMapUp() {
       G.hasActed['mv_' + t.id] = (+G.hasActed['mv_' + t.id] || 0) + (G.reach.get(t.gridY * WORLD.w + t.gridX) || 0);
       updTurn();
     }
-    G.dragging = false; G.dragT = null; G.reach = null;
+    G.dragging = false; G.dragT = null; G.reach = G.walk = null;
     if (t && _dragMoved) { callGuards(t); log(`${t.name} se déplace.`, 'mv'); commit(); }
   }
 }
@@ -1176,8 +1196,8 @@ function openTpop(id, x, y) {
   }
   if (edit) {
     html += `<div class="tp-row"><input class="inp sm" id="tp-amt" type="number" value="5" min="0">
-      <button class="btn-sm" onclick="tpopApply(1)">💚 Soin</button><button class="btn-sm danger" onclick="tpopApply(-1)">🩸 Dmg</button></div>`;
-    html += '<div class="tp-lbl">États</div><div class="tp-cond">' + CONDITIONS.map((c) =>
+      ${may('heal') ? '<button class="btn-sm" onclick="tpopApply(1)">💚 Soin</button>' : ''}<button class="btn-sm danger" onclick="tpopApply(-1)">🩸 Dmg</button></div>`;
+    if (may('cond')) html += '<div class="tp-lbl">États</div><div class="tp-cond">' + CONDITIONS.map((c) =>
       `<button class="${(t.cond || []).includes(c.key) ? 'on' : ''}" title="${c.name} : ${esc(c.txt)}" aria-label="${c.name}" onclick="toggleCond('${c.key}')">${c.key}</button>`).join('') + '</div>';
     html += '<div class="tp-btns">';
     if (t.boss) html += `<button onclick="showBoss(tokById(_popId))">★ Fiche Boss</button>`;
@@ -1198,9 +1218,15 @@ function openTpop(id, x, y) {
   el.style.top = Math.max(4, Math.min(_popY + 6, window.innerHeight - h - 4)) + 'px';
 }
 
+/** Trois échecs aux jets de mort : seul le MJ peut relever ce héros. */
+const isDead = (t) => !!t && t.hp <= 0 && Array.isArray(t.ds) && t.ds[1] >= 3;
+/** En combat, un joueur se soigne avec une potion, un sort ou une capacité, pas d'un clic. */
+const freeHeal = () => G.isMJ || (allowed('heal') && (!G.initOrd.length || void notif('⚠ En combat, utilisez une potion ou un sort de soin.')));
+
 /** Soin (delta > 0) ou dégâts : met à jour le jeton et sa fiche. `label` remplace le début de la ligne du journal. */
 function applyHp(t, delta, label) {
   const was = t.hp, ch = G.chars[t.id];
+  if (delta > 0 && isDead(t) && !G.isMJ) return notif(`☠ ${t.name} est mort : seul le MJ peut le relever.`);
   t.hp = Math.max(0, Math.min(t.maxHP, t.hp + delta));
   if (delta < 0) dropCond(t, '🌙');                                          // une blessure réveille
   if (t.hp > 0 || was > 0) delete t.ds;                                      // relevé, ou à terre pour la première fois : les jets de mort repartent de zéro
@@ -1263,7 +1289,7 @@ function shakeOff(t) {
 function tpopApply(sign) {
   const t = tokById(_popId);
   const n = Math.max(0, parseInt(qs('tp-amt').value, 10) || 0);
-  if (!t) return;
+  if (!t || (sign > 0 && !freeHeal())) return;
   applyHp(t, sign * n);
   commit(); showChar(); openTpop(t.id);
 }
@@ -1279,7 +1305,7 @@ function tpopLight() {
 /** Ajoute ou retire un état (empoisonné, gelé…) sur le jeton ouvert. */
 function toggleCond(key) {
   const t = tokById(_popId), c = CONDITIONS.find((x) => x.key === key);
-  if (!t || !c) return;
+  if (!t || !c || !allowed('cond')) return;
   const had = (t.cond || []).includes(key);
   t.cond = had ? t.cond.filter((k) => k !== key) : [...(t.cond || []), key];
   log(`${key} ${t.name} : ${had ? 'fin de l\'état' : 'état'} « ${c.name} »`, 'sy');
@@ -1321,7 +1347,7 @@ function bindVTT() {
   c.addEventListener('pointerdown', onPointerDown);
   c.addEventListener('pointermove', onPointerMove);
   c.addEventListener('pointerup', onPointerUp);
-  c.addEventListener('pointercancel', onPointerUp);
+  c.addEventListener('pointercancel', (e) => { _tap = null; onPointerUp(e); });      // geste interrompu : rien ne s'ouvre
   c.addEventListener('wheel', onWheel, { passive: false });
   c.addEventListener('contextmenu', onMapContext);
   new ResizeObserver(() => { if (qs('vtt').classList.contains('on')) resizeCanvas(); }).observe(qs('maparea'));
@@ -1514,7 +1540,7 @@ function defeat(tgt) {
   if (!tgt.guard) awardXp(tgt);
   setTimeout(() => {
     const t = tokById(tgt.id);
-    if (!t || t.hp > 0) return;                              // soigné entre-temps
+    if (!G.inGame || !t || t.hp > 0) return;                              // soigné entre-temps
     removeTokens((k) => k === t);
     commit();
   }, 1000);
@@ -1593,10 +1619,11 @@ function joinFight(t) {
 
 /** Initiative de chaque jeton vivant, tri décroissant. */
 function rollInitiative() {
-  const list = G.tokens.filter((t) => t.hp > 0 && !t.guard).map(rollInit);      // un garde agit avec son héros
-  if (!list.length) return notif('Aucun combattant sur la carte.');
+  const list = G.tokens.filter((t) => (t.hp > 0 || (t.type === 'player' && !isDead(t))) && !t.guard).map(rollInit);      // un garde agit avec son héros
+  const up = (p) => tokById(p.id).hp > 0;
+  if (!list.some(up)) return notif('Aucun combattant sur la carte.');
   list.sort((a, b) => b.roll - a.roll || (a.isMon ? 1 : 0) - (b.isMon ? 1 : 0));
-  G.initOrd = list; G.turnIdx = 0; G.hasActed = {};
+  G.initOrd = list; G.turnIdx = list.findIndex(up); G.hasActed = {};
   log('⚡ Initiative !', 'sy');
   list.forEach((p) => log(`${p.name}: ${p.roll}${p.isMon ? ' 👹' : ''}`, 'sy', isUnseen(tokById(p.id))));
   updTurn(); commit();
@@ -1691,7 +1718,7 @@ function restChar(c) {
 
 /** Repos long de tout le groupe. */
 function longRest() {
-  Object.values(G.chars).forEach(restChar);
+  Object.values(G.chars).filter((c) => !isDead(tokById(c.id))).forEach(restChar);
   log('🏕 Repos long : le groupe a récupéré.', 'hl');
   notif('🏕 Le groupe a récupéré.');
   persist(); showChar();
@@ -1702,6 +1729,7 @@ function shortRest() {
   if (G.initOrd.length) return notif('⚠ Pas de repos pendant un combat.');
   Object.values(G.chars).forEach((c) => {
     const n = Math.ceil(c.level / 2), t = tokById(c.id);
+    if (isDead(t)) return;
     c.hp = Math.min(c.maxHP, c.hp + Math.max(n, rollDice(n, (CLASSES[c.cls] || { hitDie: 8 }).hitDie).sum + n * statModifier(c.stats.con)));
     if (t) { t.hp = c.hp; delete t.ds; }
     ABILITIES.forEach((a) => { if (a.per === 'court' && c.used) delete c.used[a.name]; });
@@ -1717,7 +1745,8 @@ function gainLevel(ch) {
   const cls = CLASSES[ch.cls] || { hitDie: 8 };
   const hp = Math.max(1, cls.hitDie / 2 + 1 + statModifier(ch.stats.con)) + (ch.race === 'Nain des Collines' ? 1 : 0), t = tokById(ch.id);
   ch.level++;
-  ch.maxHP += hp; ch.hp += hp;
+  ch.maxHP += hp;
+  if (ch.hp > 0) ch.hp += hp;                                                // à terre, on le reste
   if (t) { t.maxHP = ch.maxHP; t.hp = ch.hp; }
   if (ch.maxMP > 0) { ch.maxMP += 2; ch.mp += 2; }
   ch.profBonus = 2 + Math.floor((ch.level - 1) / 4);
@@ -1733,28 +1762,28 @@ function giveXp(ch, n) {
   if (ch.level < 20) ch.xp = Math.min(ch.xp, XP_LEVELS[ch.level] - 1);
 }
 
-/** Bouton « Niveau +1 » (MJ). */
+/** Bouton « Niveau +1 » (MJ, ou joueurs s'il l'autorise). */
 function levelUp(id) {
   const ch = G.chars[id];
-  if (!G.isMJ || !ch) return;
+  if (!canEdit(ch) || !allowed('level')) return;
   if (ch.level >= 20) return notif('Niveau maximum atteint.');
   gainLevel(ch);
   ch.xp = Math.max(ch.xp || 0, XP_LEVELS[ch.level - 1]);
   persist(); showChar();
 }
 
-/** Bouton « XP » (MJ) : récompense libre, pour une quête par exemple. */
+/** Bouton « XP » (MJ, ou joueurs s'il l'autorise) : récompense libre, pour une quête par exemple. */
 function rewardXp(id) {
-  const ch = G.chars[id], n = G.isMJ && ch ? parseInt(prompt(`Expérience pour ${ch.name} ?`, '100'), 10) : 0;
+  const ch = G.chars[id], n = canEdit(ch) && allowed('xp') ? parseInt(prompt(`Expérience pour ${ch.name} ?`, '100'), 10) : 0;
   if (!(n > 0)) return;
   log(`✨ ${ch.name} gagne ${n} XP`, 'gld');
   giveXp(ch, n);
   persist(); showChar();
 }
 
-/** Donne un butin au hasard (MJ) : de l'or et un objet de boutique de 100 po au plus. */
+/** Donne un butin au hasard (MJ, ou joueurs s'il l'autorise) : de l'or et un objet de boutique de 100 po au plus. */
 function giveLoot(id) {
-  if (G.isMJ && G.chars[id]) loot(G.chars[id]);
+  if (canEdit(G.chars[id]) && allowed('loot')) loot(G.chars[id]);
 }
 
 /** `inside` : contenu choisi par le MJ. Sinon, butin au hasard. */
@@ -1865,7 +1894,7 @@ function showChar() {
   const slots = ch.spellSlots ? [0, 1, 2].map((l) => {
     const total = ch.spellSlots[l], used = (ch.usedSlots || [0, 0, 0])[l] || 0;
     return `<div class="slot-row"><span>Niv.${l + 1}</span>${Array.from({ length: total }, (_, i) =>
-      `<button class="slot${i < used ? ' used' : ''}" ${edit ? `onclick="toggleSlot(${jsArg(ch.id)},${l},${i})"` : 'disabled'}></button>`).join('')}</div>`;
+      `<button class="slot${i < used ? ' used' : ''}" ${edit && may('slots') ? `onclick="toggleSlot(${jsArg(ch.id)},${l},${i})"` : 'disabled'}></button>`).join('')}</div>`;
   }).join('') : '';
   el.innerHTML = `
     <div class="cs-head"><div class="cs-av">${avHTML(ch.avatar, ch.isImg)}</div>
@@ -1880,10 +1909,12 @@ function showChar() {
     <button class="cs-weapon" onclick="weaponRoll(${jsArg(ch.id)})"><span>${ico(w.name, w.icon)} ${esc(w.name)}</span><small>${describeDamage(w.damage)} · portée ${w.range}</small></button>
     ${edit ? `<div class="lp-h">Actions</div><div class="cs-actions">
       <button class="btn-sm" onclick="quickAttack(${jsArg(ch.id)})">⚔ Attaque rapide</button>
-      <button class="btn-sm" onclick="adjChar(${jsArg(ch.id)},5)">💚 Soin +5 PV</button>
+      ${may('heal') ? `<button class="btn-sm" onclick="freeHeal() && adjChar(${jsArg(ch.id)},5)">💚 Soin +5 PV</button>` : ''}
       ${G.isMJ ? `<button class="btn-sm danger" onclick="adjChar(${jsArg(ch.id)},-5)">🩸 Blesser -5 PV</button>` : ''}
       <button class="btn-sm" onclick="rollD20(${jsArg(ch.id)})">🎲 Jet D20</button>
-      ${G.isMJ ? `<button class="btn-sm" onclick="levelUp(${jsArg(ch.id)})">⬆ Niveau +1</button><button class="btn-sm" onclick="rewardXp(${jsArg(ch.id)})">✨ XP</button><button class="btn-sm" onclick="giveLoot(${jsArg(ch.id)})">🎁 Butin</button>` : ''}</div>` : ''}
+      ${may('level') ? `<button class="btn-sm" onclick="levelUp(${jsArg(ch.id)})">⬆ Niveau +1</button>` : ''}
+      ${may('xp') ? `<button class="btn-sm" onclick="rewardXp(${jsArg(ch.id)})">✨ XP</button>` : ''}
+      ${may('loot') ? `<button class="btn-sm" onclick="giveLoot(${jsArg(ch.id)})">🎁 Butin</button>` : ''}</div>` : ''}
     ${abilitiesOf(ch).length ? `<div class="lp-h">Capacités</div>${abilitiesOf(ch).map((a) => `<div class="sp-item"><span>${ico(a.icon)} <span class="sp-txt">${esc(a.name)}<small>${esc(a.txt)} ${usesLeft(ch, a)}/${a.uses || 1} par repos ${a.per}</small></span></span>
       ${edit ? `<button class="btn-sm" ${usesLeft(ch, a) ? '' : 'disabled'} onclick="useAbility(${jsArg(ch.id)},${jsArg(a.name)})">Utiliser</button>` : ''}</div>`).join('')}` : ''}
     ${slots ? `<div class="lp-h">Emplacements de sorts</div>${slots}` : ''}
@@ -1901,7 +1932,7 @@ function saveCharNotes(id, val) {
 
 function toggleSlot(id, l, idx) {
   const ch = G.chars[id];
-  if (!ch || !canEdit(ch)) return;
+  if (!canEdit(ch) || !allowed('slots')) return;
   ch.usedSlots = ch.usedSlots || [0, 0, 0];
   const used = ch.usedSlots[l];
   ch.usedSlots[l] = idx < used ? idx : idx + 1;
@@ -2164,20 +2195,20 @@ function castAt(tgt, gx, gy) {
 function renderGoldTab() {
   const ch = viewedChar(), el = qs('rp-gold');
   if (!ch) { el.innerHTML = '<div class="empty">Aucun personnage sélectionné.</div>'; return; }
-  const edit = canEdit(ch), id = jsArg(ch.id);
+  const edit = canEdit(ch), id = jsArg(ch.id), purse = edit && may('gold');
   const total = (ch.gold + ch.silver / 10 + ch.copper / 100).toFixed(1);
   const inv = ch.inventory || [], worn = Object.entries(ch.equip || {}).filter(([, n]) => gearOf(n));
-  const pals = edit ? Object.values(G.chars).filter((c) => c.id !== ch.id) : [];
+  const pals = edit && may('give') ? Object.values(G.chars).filter((c) => c.id !== ch.id) : [];
   const useBtn = (it, i) => {
     const fx = itemEffect(it);
     return fx ? `<button class="btn-sm" title="${esc(fx.txt || '')}" onclick="drinkItem(${id},${i})">${fx.light ? ((tokById(ch.id) || {}).light ? 'Éteindre' : 'Allumer') : fx.mount && ch.mount ? 'Descendre' : fx.label || (fx.scroll ? 'Lire' : 'Boire')}</button>` : gearOf(it) ? `<button class="btn-sm" onclick="equipItem(${id},${i})">Équiper</button>` : '';
   };
   el.innerHTML = `<h4 class="lp-h">💰 Or de ${esc(ch.name)}</h4>
     <div class="coin-row">
-      <label>Or <input class="inp sm" type="number" min="0" value="${ch.gold}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'gold',this.value)"></label>
-      <label>Argent <input class="inp sm" type="number" min="0" value="${ch.silver}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'silver',this.value)"></label>
-      <label>Cuivre <input class="inp sm" type="number" min="0" value="${ch.copper}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'copper',this.value)"></label></div>
-    ${G.isMJ ? `<div class="coin-btns"><button class="btn-sm" onclick="addGold(${id},10)">+10po</button><button class="btn-sm" onclick="addGold(${id},100)">+100po</button><button class="btn-sm danger" onclick="addGold(${id},-10)">−10po</button></div>` : ''}
+      <label>Or <input class="inp sm" type="number" min="0" value="${ch.gold}" ${purse ? '' : 'disabled'} onchange="setCoin(${id},'gold',this.value)"></label>
+      <label>Argent <input class="inp sm" type="number" min="0" value="${ch.silver}" ${purse ? '' : 'disabled'} onchange="setCoin(${id},'silver',this.value)"></label>
+      <label>Cuivre <input class="inp sm" type="number" min="0" value="${ch.copper}" ${purse ? '' : 'disabled'} onchange="setCoin(${id},'copper',this.value)"></label></div>
+    ${purse ? `<div class="coin-btns"><button class="btn-sm" onclick="addGold(${id},10)">+10po</button><button class="btn-sm" onclick="addGold(${id},100)">+100po</button><button class="btn-sm danger" onclick="addGold(${id},-10)">−10po</button></div>` : ''}
     <div class="cs-line"><b>${total}</b> po total</div>
     <h4 class="lp-h">Équipement · CA ${ch.ac}</h4>
     <div class="inv-item"><span>${ico(ch.weapon.name, ch.weapon.icon)} ${esc(ch.weapon.name)}</span><small>arme en main</small></div>
@@ -2186,20 +2217,22 @@ function renderGoldTab() {
     ${inv.length ? inv.map((it, i) => `<div class="inv-item"><span>${ico(itemIcon(it))} ${esc(it)}</span>${edit ? `<span class="inv-btns">${useBtn(it, i)}${pals.length ? `<button class="btn-sm" title="Donner" aria-label="Donner" onclick="giveItem(${id},${i})">🎁</button>` : ''}<button class="btn-sm danger" aria-label="Jeter" onclick="removeItem(${id},${i})">✕</button></span>` : ''}</div>`).join('') : '<div class="empty">Inventaire vide</div>'}
     ${pals.length ? `<div class="give-row"><label for="give-to">Donner à</label><select class="inp sm" id="give-to" onchange="_giveTo=this.value">${pals.map((c) => `<option value="${esc(c.id)}"${c.id === _giveTo ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       <input class="inp sm" id="give-n" type="number" min="1" max="${ch.gold}" value="${Math.min(10, ch.gold)}" aria-label="Pièces d'or à donner"><button class="btn-sm" onclick="giveGold(${id})">💰 Donner l'or</button></div>` : ''}
-    <div class="shop-btns"><button class="btn-main" onclick="openShop('inn')">🍺 Auberge</button><button class="btn-main" onclick="openShop('adv')">🏪 Boutique</button></div>`;
+    ${may('shop') ? '<div class="shop-btns"><button class="btn-main" onclick="openShop(\'inn\')">🍺 Auberge</button><button class="btn-main" onclick="openShop(\'adv\')">🏪 Boutique</button></div>' : ''}`;
 }
 
-/** Seul le MJ crée ou retire de l'argent. Les joueurs gagnent, vendent et donnent. */
+/** Le MJ crée ou retire de l'argent. Les joueurs aussi, s'il l'autorise : le journal le montre à toute la table. */
 function setCoin(id, key, val) {
   const ch = G.chars[id];
-  if (!ch || !G.isMJ) return;
+  if (!canEdit(ch) || !allowed('gold')) return;
+  const was = ch[key];
   ch[key] = Math.max(0, parseInt(val, 10) || 0);
+  if (!G.isMJ && ch[key] !== was) log(`💰 ${ch.name} change sa bourse : ${was} → ${ch[key]} ${{ gold: 'po', silver: 'pa', copper: 'pc' }[key]}`, 'gld');
   persist(); renderGoldTab(); showChar();
 }
 
 function addGold(id, n) {
   const ch = G.chars[id];
-  if (!ch || !G.isMJ) return;
+  if (!canEdit(ch) || !allowed('gold')) return;
   ch.gold = Math.max(0, ch.gold + n);
   log(`💰 ${ch.name}: ${n >= 0 ? '+' : ''}${n}po (total: ${ch.gold} po)`, 'gld');
   persist(); renderGoldTab(); showChar();
@@ -2250,7 +2283,7 @@ function unequip(id, slot) {
 
 let _giveTo = '';                 // dernier destinataire choisi
 
-const giveTarget = (ch) => { const to = G.chars[(qs('give-to') || {}).value]; return ch && canEdit(ch) && to && to !== ch ? to : null; };
+const giveTarget = (ch) => { const to = G.chars[(qs('give-to') || {}).value]; return canEdit(ch) && to && to !== ch && allowed('give') ? to : null; };
 
 function giveItem(id, i) {
   const ch = G.chars[id], to = giveTarget(ch), name = ch && (ch.inventory || [])[i];
@@ -2358,6 +2391,7 @@ function nightFall() {
 function drinkItem(id, i) {
   const ch = G.chars[id], name = ch && (ch.inventory || [])[i], fx = name && itemEffect(name), t = tokById(id);
   if (!fx || !canEdit(ch)) return;
+  if (isDead(t)) return notif('☠ Ce personnage est mort.');
   if (useOf(name)) {
     if (!applyUse(ch, name)) return;
     if (!fx.keep) ch.inventory.splice(ch.inventory.indexOf(name), 1);
@@ -2398,7 +2432,7 @@ function drinkItem(id, i) {
 
 let _shopKey = 'inn';
 
-function openShop(key) { shopTab(key || _shopKey); openModal('modal-shop'); }
+function openShop(key) { if (!allowed('shop')) return; shopTab(key || _shopKey); openModal('modal-shop'); }
 
 function shopTab(key) {
   _shopKey = key;
@@ -2428,6 +2462,7 @@ function renderSell() {
 }
 
 function sellItem(i, name) {
+  if (!allowed('shop')) return;
   const ch = shopBuyer(), gain = Math.floor(priceOf(name) / 2);
   if (!ch || (ch.inventory || [])[i] !== name || !gain) return renderSell();      // le sac a changé entre-temps
   const purse = ch.gold * 100 + ch.silver * 10 + ch.copper + gain;
@@ -2446,6 +2481,7 @@ function shopBuyer() {
 }
 
 function buyItem(key, i) {
+  if (!allowed('shop')) return;
   const ch = shopBuyer();
   if (!ch) return notif('❌ Sélectionnez votre personnage dans la liste !');
   const it = SHOPS[key].items[i];
@@ -2531,7 +2567,9 @@ function mjCastSpell(i) {
 
 function deleteMJSpell(i) {
   if (!confirm('Supprimer ce sort de la session ?')) return;
-  G.customSpells.splice(i, 1);
+  const [{ name }] = G.customSpells.splice(i, 1);
+  Object.values(G.chars).forEach((c) => { if (Array.isArray(c.spells) && !(SPELLS[c.cls] || []).includes(name)) c.spells = c.spells.filter((n) => n !== name); });
+  syncCharsToAccounts();
   renderMJSpellList(); renderSpellsTab(); commit();
 }
 
@@ -2597,15 +2635,31 @@ function buildRules() {
     <p>À la fin de son tour, un combattant peut se libérer d'un mauvais état (D20, DD 12). La fin du combat les efface, sauf le poison.</p></div>`);
 }
 
-function openRules() {
+/** Onglet « Droits des joueurs » : modifiable par le MJ, lisible par tous. */
+function renderRights() {
+  qs('rules-droits').innerHTML = `<div class="rule-block"><h4>Ce que les joueurs peuvent faire</h4>
+    <p>${G.isMJ ? 'Cochez ce que vous autorisez. Le changement vaut tout de suite, pour cette session.' : 'Réglé par le MJ pour cette session.'}</p>${
+    PLAYER_RIGHTS.map((r) => `<label class="right-row"><input type="checkbox" ${ruleOn(r.key) ? 'checked' : ''} ${G.isMJ ? '' : 'disabled'} onchange="setRight('${r.key}',this.checked)"><span><b>${esc(r.name)}</b><small>${esc(r.txt)}</small></span></label>`).join('')}</div>`;
+}
+
+function setRight(key, on) {
+  const r = PLAYER_RIGHTS.find((x) => x.key === key);
+  if (!G.isMJ || !r) return;
+  G.rules = { ...G.rules, [key]: on };
+  log(`📜 Joueurs — ${r.name.toLowerCase()} : ${on ? 'autorisé' : 'interdit'}`, 'sy');
+  persist();
+}
+
+function openRules(tab) {
   if (!_rulesBuilt) buildRules();
-  rulesTab(document.querySelector('#rules-tabs .rtab.on').dataset.rt);
+  rulesTab(tab || document.querySelector('#rules-tabs .rtab.on').dataset.rt);
   openModal('modal-rules');
 }
 
 function rulesTab(id) {
   document.querySelectorAll('#rules-tabs .rtab').forEach((b) => b.classList.toggle('on', b.dataset.rt === id));
   document.querySelectorAll('.rules-panel').forEach((p) => p.classList.toggle('on', p.id === 'rules-' + id));
+  if (id === 'droits') renderRights();
   if (id === 'mj') {
     qs('rules-mj').innerHTML = G.customSpells.length ? G.customSpells.map((s) => `<div class="rule-block"><h4>${esc(s.icon)} ${esc(s.name)} — Niv.${s.level} · ${esc(s.school)}</h4>
       <p>${esc(s.desc)}</p><p><small>${[s.dmg, s.range, s.duration, s.save, s.castTime].filter(Boolean).map(esc).join(' · ')}</small></p></div>`).join('')

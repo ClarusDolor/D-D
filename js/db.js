@@ -198,6 +198,8 @@ function cleanAvatar(o) { if (o.isImg && !/^data:image\//.test(o.avatar)) { o.is
 function cleanChar(c) {
   toNum(c, NUMS_CHAR);
   cleanAvatar(c);
+  ['name', 'race', 'cls'].forEach((k) => { c[k] = String(c[k] == null ? '' : c[k]); });
+  if (c.spells && !Array.isArray(c.spells)) c.spells = [];
   if (!isPlain(c.stats)) c.stats = {};
   ['for', 'dex', 'con', 'int', 'sag', 'cha'].forEach((k) => { c.stats[k] = Number(c.stats[k]) || 10; });
   if (!isPlain(c.weapon)) c.weapon = { name: 'Poings', icon: '🥋', range: 1, stat: 'for' };
@@ -224,6 +226,7 @@ function cleanDB(db) {
     if (!isPlain(s)) { delete db.sessions[id]; return; }
     s.chars = isPlain(s.chars) ? s.chars : {};
     Object.keys(s.chars).forEach((k) => { if (isPlain(s.chars[k])) cleanChar(s.chars[k]); else delete s.chars[k]; });
+    if (s.rules && !isPlain(s.rules)) delete s.rules;
     s.tokens = plainList(s.tokens);
     s.tokens.forEach(cleanTok);
     if (s.maps) { s.maps = plainList(s.maps); s.maps.forEach((m) => { m.mons = plainList(m.mons); m.mons.forEach(cleanTok); }); }
@@ -513,9 +516,10 @@ function listToMap(list) {
  * Garde les changements des DEUX côtés depuis `base`. Si la même valeur a changé
  * des deux côtés, la version locale gagne ; une suppression l'emporte toujours.
  */
+const SUMS = ['hp', 'gold', 'xp'];
 function merge3(base, remote, local) {
   if (sameJSON(local, base)) return remote;
-  if (sameJSON(remote, base) || sameJSON(remote, local)) return local;
+  if (sameJSON(remote, base)) return local;
   if (remote === undefined || local === undefined) return base !== undefined ? undefined : (local === undefined ? remote : local);
 
   if (Array.isArray(remote) && Array.isArray(local)) {
@@ -526,6 +530,11 @@ function merge3(base, remote, local) {
   if (isPlain(remote) && isPlain(local)) {
     const b = isPlain(base) ? base : {}, out = {};
     new Set([...Object.keys(remote), ...Object.keys(local)]).forEach((k) => {
+      if (SUMS.includes(k) && [b[k], remote[k], local[k]].every(Number.isFinite)) {
+        const n = Math.max(0, remote[k] + local[k] - b[k]);                       // deux coups portés en même temps s'ajoutent
+        out[k] = k === 'hp' && local.maxHP > 0 ? Math.min(local.maxHP, n) : n;
+        return;
+      }
       const v = k === 'initOrd' ? (sameJSON(local[k], b[k]) ? remote[k] : local[k]) : merge3(b[k], remote[k], local[k]);   // l'ordre d'initiative ne se mélange pas
       if (v !== undefined) out[k] = v;
     });
@@ -536,7 +545,7 @@ function merge3(base, remote, local) {
 
 /** Fusionne la base locale dans la base distante. `base` = null : démarrage hors ligne, on ne fait qu'ajouter. */
 function mergeDB(base, remote, local) {
-  if (base) return merge3(base, remote, local);
+  if (base) return sameJSON(remote, local) ? local : merge3(base, remote, local);
   const merged = { users: { ...local.users, ...remote.users }, sessions: { ...local.sessions, ...remote.sessions } };
   if (G.currentUser && local.users[G.currentUser]) merged.users[G.currentUser] = local.users[G.currentUser];
   return merged;
@@ -602,7 +611,7 @@ function computeSessionHash(s) {
   if (!s) return '';
   return JSON.stringify({
     tiles: s.tiles, bg: s.bg, fog: !!s.fog, dark: !!s.dark, mapId: s.mapId || '', tokens: s.tokens || [],
-    chars: s.chars, initOrd: s.initOrd, turnIdx: s.turnIdx, hasActed: s.hasActed, customSpells: s.customSpells
+    chars: s.chars, initOrd: s.initOrd, turnIdx: s.turnIdx, hasActed: s.hasActed, customSpells: s.customSpells, rules: s.rules || {}
   }, hashReplacer);
 }
 
@@ -685,6 +694,7 @@ function applyRemoteSession(s) {
   G.turnIdx = s.turnIdx == null ? -1 : s.turnIdx;
   G.hasActed = s.hasActed || {};
   G.customSpells = s.customSpells || [];
+  G.rules = s.rules || {};
   updTurn();
 }
 
@@ -977,6 +987,7 @@ function loadSessionIntoG(code, session, asMJ) {
   G.turnIdx = session.turnIdx == null ? -1 : session.turnIdx;
   G.hasActed = session.hasActed || {};
   G.customSpells = session.customSpells || [];
+  G.rules = session.rules || {};
   _sessionHash = computeSessionHash(session);
 }
 
@@ -1032,6 +1043,7 @@ function saveSession() {
     tiles: G.tiles, bg: G.bg, fog: G.fog, dark: G.dark, mapId: G.mapId, tokens: G.tokens, chars: G.chars,
     initOrd: G.initOrd, turnIdx: G.turnIdx, hasActed: G.hasActed, customSpells: G.customSpells
   });
+  if (G.isMJ) session.rules = G.rules;         // seul le MJ fixe les droits des joueurs
 
   // Le personnage vit à deux endroits (compte + session) : on garde les deux identiques
   if (G.myChar && db.users[G.currentUser]) {

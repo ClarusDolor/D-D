@@ -78,6 +78,7 @@ const _view = { w: 1, h: 1, dpr: 1 };       // taille visible du canvas (px CSS)
 function resizeCanvas() {
   const c = qs('mc'), area = qs('maparea');
   if (!c || !area || !area.clientWidth) return;
+  if (_view.w > 1) { G.cam.x += (area.clientWidth - _view.w) / 2; G.cam.y += (area.clientHeight - _view.h) / 2; }      // téléphone tourné : le centre reste au centre
   _view.w = area.clientWidth; _view.h = area.clientHeight;
   _view.dpr = Math.min(2, window.devicePixelRatio || 1);
   c.width = Math.round(_view.w * _view.dpr);

@@ -202,6 +202,7 @@
 
       <!-- Outils du MJ -->
       <div id="mjtools">
+        <button class="btn-sm wide" onclick="openRules('droits')" title="Or, XP, niveau, soins, boutique…">⚖ Droits des joueurs</button>
         <h4 class="lp-h">Outils Carte</h4>
         <div class="tool-grid" id="tool-grid">
           <button class="tbtn on" data-tool="sel"   onclick="setTool('sel')">↖ Sélect.</button>
@@ -628,6 +629,7 @@
       <button class="rtab" data-rt="cond" onclick="rulesTab('cond')">Conditions</button>
       <button class="rtab" data-rt="equip" onclick="rulesTab('equip')">Équipement</button>
       <button class="rtab" data-rt="mj" onclick="rulesTab('mj')">✨ Sorts MJ</button>
+      <button class="rtab" data-rt="droits" onclick="rulesTab('droits')">⚖ Droits des joueurs</button>
     </div>
 
     <div class="rules-body">
@@ -743,6 +745,7 @@
       </div>
 
       <div class="rules-panel" id="rules-mj"></div>
+      <div class="rules-panel" id="rules-droits"></div>
     </div>
 
     <button class="btn-sm wide" onclick="closeModal('modal-rules')">Fermer</button>

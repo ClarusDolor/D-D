@@ -45,8 +45,9 @@ a { color: inherit; text-decoration: none; }
 #auth.on { display: flex; align-items: center; justify-content: center; padding: 2rem 1rem; }
 #dashboard, #cc { background: linear-gradient(rgba(10,7,9,.66), rgba(10,7,9,.88)), url('../images/connexion.webp') 100% 45% / cover fixed #14121a; }
 #auth { background: linear-gradient(90deg, rgba(8,6,10,.35), transparent 70%), url('../images/connexion.webp') 100% 45% / cover #14121a; }
+@media (min-width: 1000px) { #auth.on { padding-right: 34vw; } }   /* le formulaire laisse voir la tête du dragon */
 @media (max-width: 768px) {       /* téléphone : le dragon entier en haut, le formulaire dessous */
-  #auth { background: linear-gradient(transparent 20vh, #0a0709 37vh), url('../images/dragon.webp') 73% 0 / auto 38vh no-repeat #0a0709; }
+  #auth { background: linear-gradient(transparent 20vh, #0a0709 37vh), url('../images/dragon.webp') 70% 0 / auto 38vh no-repeat #0a0709; }
   #auth.on { align-items: flex-start; padding-top: 31vh; }
 }
 :focus-visible { outline: 2px solid var(--gl); outline-offset: 2px; }
@@ -422,6 +423,9 @@ button.sb:hover { border-color: var(--gold); background: var(--stl); }
 .rule-block h4 { margin-bottom: .3rem; font-size: .92rem; color: var(--gl); }
 .rule-block p, .rule-block li { font-size: .9rem; }
 .rule-block ol { padding-left: 1.3rem; }
+.right-row { display: flex; align-items: center; gap: .7rem; padding: .55rem 0; border-top: 1px solid var(--line); cursor: pointer; }
+.right-row input { flex: none; width: 1.3rem; height: 1.3rem; accent-color: var(--gold); }
+.right-row small { display: block; opacity: .8; }
 table.rt { width: 100%; border-collapse: collapse; font-size: .85rem; }
 table.rt th { text-align: left; padding: .3rem .5rem; font-family: var(--font-title); font-size: .77rem; color: var(--gold); border-bottom: 1px solid var(--gold); }
 table.rt td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
