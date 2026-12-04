@@ -1,0 +1,265 @@
+/* ==========================================================================
+   LA TAVERNE DES HÉROS — Page vitrine
+   Sommaire :
+     1. Variables & base
+     2. Boutons
+     3. Navigation
+     4. Hero (dragon, braises)
+     5. Sections & apparition au scroll
+     6. Cartes (classes, bestiaire)
+     7. Dés
+     8. Univers (texte + carte)
+     9. Grimoire des sorts
+    10. Pied de page
+    11. Responsive
+   ========================================================================== */
+
+
+/* ---------- 1. VARIABLES & BASE ---------- */
+:root {
+  --gold: #c9a84c;
+  --gold-light: #f0d080;
+  --gold-dark: #8a6a20;
+  --crimson: #8b1a1a;
+  --crimson-light: #c0392b;
+  --parchment: #f2e8c9;
+  --parchment-dark: #d4c090;
+  --ink: #1a0f00;
+  --shadow: #0a0500;
+  --stone: #2a2318;
+  --stone-light: #3d3428;
+  --ember: #ff6b35;
+
+  --font-title: 'Cinzel', serif;
+  --font-deco: 'Cinzel Decorative', 'Cinzel', serif;
+  --font-text: 'IM Fell English', Georgia, serif;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 3rem; }
+:focus-visible { outline: 2px solid var(--gold-light); outline-offset: 3px; }
+
+body {
+  background: var(--shadow);
+  color: var(--parchment);
+  font-family: var(--font-text);
+  font-size: 1.1rem;
+  line-height: 1.7;
+}
+
+a { color: inherit; text-decoration: none; }
+ul { list-style: none; }
+
+
+/* ---------- 2. BOUTONS ---------- */
+.btn {
+  display: inline-block;
+  padding: .8rem 1.8rem;
+  font-family: var(--font-title);
+  font-weight: 700;
+  letter-spacing: .08em;
+  border: 1px solid var(--gold);
+  border-radius: 3px;
+  cursor: pointer;
+  transition: all .25s;
+}
+.btn-primary   { background: linear-gradient(180deg, var(--gold), var(--gold-dark)); color: var(--ink); }
+.btn-primary:hover { background: var(--gold-light); box-shadow: 0 0 18px rgba(201,168,76,.5); }
+.btn-secondary { background: transparent; color: var(--gold); }
+.btn-secondary:hover { background: rgba(201,168,76,.15); }
+.btn-small { padding: .4rem 1rem; font-size: .85rem; }
+
+
+/* ---------- 3. NAVIGATION ---------- */
+.nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: .8rem 2rem;
+  background: rgba(10,5,0,.92);
+  border-bottom: 1px solid rgba(201,168,76,.2);
+  backdrop-filter: blur(6px);
+}
+.nav-logo { font-family: var(--font-deco); color: var(--gold); font-size: 1.2rem; }
+.nav-links { display: flex; gap: 1.6rem; }
+.nav-links a { font-family: var(--font-title); font-size: .9rem; letter-spacing: .1em; color: var(--parchment-dark); transition: color .2s; }
+.nav-links a:hover { color: var(--gold-light); }
+
+
+/* ---------- 4. HERO ---------- */
+/* Le dragon remplit l'écran, les boutons sont sur la bande de pierre en bas */
+.hero { --bar: 6.6rem; position: relative; height: 100vh; min-height: 540px; overflow: hidden; background: var(--shadow); }
+.hero-art { position: absolute; inset: 3.3rem 0 var(--bar); background: url('../images/dragon.webp') 24% 20% / cover; }
+.hero-art::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(8,5,10,.55), transparent 46%), linear-gradient(transparent 90%, var(--shadow));
+}
+
+/* Le dragon s'anime : .scene recouvre exactement l'image (3120 × 1200, placée à 24 % / 20 %) */
+.hero-art { --px: .24; --py: .2; container-type: size; overflow: hidden; }
+.scene {
+  --w: max(100cqw, 260cqh); --h: calc(var(--w) / 2.6);
+  position: absolute; width: var(--w); height: var(--h);
+  left: calc((100cqw - var(--w)) * var(--px)); top: calc((100cqh - var(--h)) * var(--py));
+}
+.scene i { position: absolute; border-radius: 50%; }
+.eye   { left: 50.55%; top: 25.5%; width: 2.6%; aspect-ratio: 1; transform: translate(-50%, -50%); background: radial-gradient(rgba(255,214,70,.85), rgba(255,150,30,.35) 30%, transparent 65%); mix-blend-mode: screen; animation: glow 4s ease-in-out infinite; }
+.maw   { left: 47.9%; top: 31%; width: 7%; aspect-ratio: 1.5; transform: translate(-50%, -50%) rotate(-12deg); background: radial-gradient(rgba(255,130,30,.6), rgba(255,80,10,.22) 40%, transparent 68%); mix-blend-mode: screen; animation: glow 2.7s ease-in-out infinite; }
+@keyframes glow { 0%, 100% { opacity: .25; } 45% { opacity: 1; } 60% { opacity: .7; } }
+.spark { left: 47%; top: 31.5%; width: .22%; aspect-ratio: 1; background: #ffc25a; box-shadow: 0 0 6px 2px rgba(255,110,20,.7); opacity: 0; animation: spit 4.2s ease-out infinite; }
+.spark:nth-of-type(6)  { animation-delay: .7s;  --sx: -900%;  --sy: 1500%; }
+.spark:nth-of-type(7)  { animation-delay: 1.4s; --sx: -2600%; --sy: -300%; }
+.spark:nth-of-type(8)  { animation-delay: 2.1s; --sx: -1500%; --sy: 900%; }
+.spark:nth-of-type(9)  { animation-delay: 2.8s; --sx: -2100%; --sy: 400%; }
+.spark:nth-of-type(10) { animation-delay: 3.5s; --sx: -1100%; --sy: -700%; }
+@keyframes spit { 8% { opacity: 1; } 70% { opacity: .5; } 100% { opacity: 0; transform: translate(var(--sx, -1800%), var(--sy, 600%)); } }
+.scene .cloud     { left: 40%; top: 1%; width: 34%; height: 9%; background: radial-gradient(closest-side, rgba(40,26,34,.8), transparent); animation: drift 46s linear infinite alternate; }
+.scene .cloud.low { left: 8%; top: 74%; width: 52%; height: 12%; background: radial-gradient(closest-side, rgba(150,84,62,.28), transparent); animation-duration: 60s; }
+@keyframes drift { from { transform: translateX(-22%); } to { transform: translateX(40%); } }
+
+/* Braises (créées en JS) */
+#particles { position: absolute; inset: 0; pointer-events: none; }
+.particle  { position: absolute; border-radius: 50%; animation: float-up linear infinite; }
+@keyframes float-up {
+  from { transform: translate(0, 0); opacity: 0; }
+  20%  { opacity: 1; }
+  to   { transform: translate(var(--drift), -300px); opacity: 0; }
+}
+
+.hero-head    { position: absolute; z-index: 2; left: 5vw; top: 15vh; width: min(39vw, 640px); }
+.hero-sub     { font-family: var(--font-title); font-size: clamp(.85rem, 1.1vw, 1.05rem); letter-spacing: .22em; text-transform: uppercase; color: var(--gold-light); }
+.hero-title   { margin: .6rem 0 1.1rem; font-family: var(--font-deco); font-size: clamp(2.4rem, min(5.3vw, 11vh), 6rem); line-height: 1.02; color: var(--gold-light); text-shadow: 0 3px 0 #2a1204, 0 6px 24px #000; }
+.hero-title .amp { font-family: var(--font-text); font-style: italic; color: var(--crimson-light); font-size: .6em; }
+.hero-tagline { max-width: 30em; font-style: italic; text-shadow: 0 1px 6px #000; }
+.hero-buttons {
+  position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: var(--bar);
+  display: flex; gap: 1.4rem; align-items: center; justify-content: center;
+  background: linear-gradient(rgba(10,5,0,.55), rgba(10,5,0,.8)), url('../images/tex-mur.jpg') center / 340px;
+  border: solid var(--gold-dark); border-width: 1px 0;
+}
+.hero-buttons .btn { min-width: 17rem; padding: .95rem 1.8rem; text-align: center; font-size: 1.15rem; box-shadow: 0 6px 20px rgba(0,0,0,.5); }
+.hero-buttons .btn-secondary { background: rgba(12,7,10,.8); color: var(--gold-light); }
+.hero-buttons .btn-secondary:hover { background: var(--stone); }
+
+
+/* ---------- 5. SECTIONS & APPARITION AU SCROLL ---------- */
+.section       { padding: 6rem 2rem 4rem; max-width: 1100px; margin: 0 auto; }
+.section-dark  { max-width: none; background: linear-gradient(var(--ink), var(--shadow)); }
+.section-dark > * { max-width: 1100px; margin-left: auto; margin-right: auto; }
+
+.section-header { text-align: center; margin-bottom: 3rem; }
+.rune-line      { display: block; font-size: 1.8rem; color: var(--gold); }
+.section-title  { font-family: var(--font-deco); color: var(--gold-light); font-size: 2rem; }
+
+.reveal { opacity: 0; transform: translateY(30px); transition: opacity .8s, transform .8s; }
+.reveal.visible { opacity: 1; transform: none; }
+
+
+/* ---------- 6. CARTES (classes & bestiaire) ---------- */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; }
+
+.card {
+  padding: 1.6rem; text-align: center;
+  background: linear-gradient(160deg, var(--stone), var(--ink));
+  border: 1px solid rgba(201,168,76,.25);
+  border-radius: 6px;
+  transition: transform .3s, box-shadow .3s;
+}
+.card:hover { transform: translateY(-6px); box-shadow: 0 10px 30px rgba(201,168,76,.15); }
+.card-icon  { font-size: 3rem; }
+.card h3    { font-family: var(--font-title); color: var(--gold-light); margin: .4rem 0; }
+.card p     { font-size: .98rem; color: var(--parchment-dark); }
+
+/* Pastilles de caractéristique (classes) */
+.stat-pips   { display: flex; justify-content: center; gap: 4px; margin-top: 1rem; }
+.stat-pip    { width: 10px; height: 10px; border-radius: 50%; background: var(--stone-light); }
+.stat-pip.on { background: var(--gold); box-shadow: 0 0 6px var(--gold); }
+.stat-label  { display: block; margin-top: .4rem; font-family: var(--font-title); font-size: .8rem; color: var(--gold); }
+
+/* Bestiaire */
+.monster-type { font-style: italic; font-size: .85rem; }
+.cr-badge     { display: inline-block; margin: .6rem 0; padding: .1rem .8rem; background: var(--crimson); border-radius: 12px; font-family: var(--font-title); font-size: .8rem; }
+.monster-stats { display: flex; justify-content: center; gap: 1rem; margin-bottom: .6rem; font-family: var(--font-title); color: var(--gold); font-size: .85rem; }
+
+
+/* ---------- 7. DÉS ---------- */
+.dice-box      { text-align: center; }
+.dice-intro    { color: var(--parchment-dark); margin-bottom: 1rem; }
+.dice-selector { display: flex; justify-content: center; gap: .5rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+.dice-btn {
+  padding: .4rem 1rem; background: transparent; color: var(--parchment-dark);
+  border: 1px solid var(--gold-dark); border-radius: 3px;
+  font-family: var(--font-title); cursor: pointer; transition: all .2s;
+}
+.dice-btn:hover  { border-color: var(--gold); }
+.dice-btn.active { background: var(--gold); color: var(--ink); }
+
+.dice-display { background: none; border: 0; font-size: 6rem; cursor: pointer; user-select: none; }
+.dice-display.rolling { animation: rolling .6s ease-in-out; }
+@keyframes rolling {
+  0%   { transform: rotate(0) scale(1); }
+  50%  { transform: rotate(540deg) scale(1.3); }
+  100% { transform: rotate(720deg) scale(1); }
+}
+.dice-result          { font-family: var(--font-deco); font-size: 3.5rem; color: var(--gold-light); min-height: 5rem; }
+.dice-result.critical { color: var(--ember); text-shadow: 0 0 20px var(--ember); }
+.dice-label           { min-height: 2rem; font-style: italic; color: var(--parchment-dark); }
+.dice-history         { display: flex; justify-content: center; gap: .4rem; margin: 1rem 0; min-height: 2rem; }
+.dice-history span    { padding: .1rem .7rem; background: var(--stone); border: 1px solid var(--gold-dark); border-radius: 12px; font-family: var(--font-title); font-size: .85rem; }
+
+
+/* ---------- 8. UNIVERS ---------- */
+.lore-layout { display: grid; grid-template-columns: 4fr 5fr; gap: 3rem; align-items: center; }
+.lore-text h3 { font-family: var(--font-title); color: var(--gold); margin-bottom: 1rem; }
+.lore-text p  { margin-bottom: 1rem; }
+.map-labels   { font: 700 8.5px var(--font-title); text-anchor: middle; fill: var(--ink); stroke: rgba(242,232,201,.85); stroke-width: 2.4; stroke-linejoin: round; paint-order: stroke; }
+.map-legend   { font: italic 9px var(--font-text); }
+.lore-map     { width: 100%; border: 1px solid rgba(201,168,76,.3); border-radius: 4px; }
+
+
+/* ---------- 9. GRIMOIRE DES SORTS ---------- */
+.spell-card {
+  max-width: 640px; margin: 0 auto; padding: 2rem; text-align: center;
+  background: linear-gradient(160deg, var(--stone), var(--ink));
+  border: 1px solid var(--gold); border-radius: 6px;
+}
+#spell-card-body    { transition: opacity .5s; margin-bottom: 1.5rem; }
+.spell-card h3      { font-family: var(--font-deco); color: var(--gold-light); font-size: 1.6rem; }
+.spell-school       { font-family: var(--font-title); color: var(--crimson-light); font-size: .9rem; margin-bottom: 1rem; }
+.spell-components   { margin-top: 1rem; font-size: .85rem; color: var(--gold); }
+
+
+/* ---------- 10. PIED DE PAGE ---------- */
+.footer { padding: 3rem 1rem; text-align: center; border-top: 1px solid rgba(201,168,76,.2); color: var(--parchment-dark); font-size: .9rem; }
+.footer h3 { font-family: var(--font-deco); color: var(--gold); margin-bottom: .5rem; }
+.footer-emojis { margin-top: .8rem; opacity: .4; }
+
+
+/* ---------- 11. RESPONSIVE ---------- */
+@media (max-width: 768px) {
+  .nav { flex-wrap: wrap; padding: .6rem 1rem; }
+  .nav-links { order: 3; width: 100%; justify-content: space-between; gap: .8rem; overflow-x: auto; }
+  .nav-links a { display: block; padding: .5rem 0 .2rem; font-size: .8rem; letter-spacing: .04em; }
+  html { scroll-padding-top: 4.5rem; }
+  .lore-layout { grid-template-columns: 1fr; }
+  .hero { height: auto; min-height: 100svh; }
+  .hero-art { inset: 5.4rem 0 auto; height: 44svh; background-position: 71% 50%; --px: .71; --py: .5; }
+  .hero-art::after { background: linear-gradient(transparent 70%, var(--shadow)); }
+  .hero-head { position: relative; left: 0; top: 0; width: auto; padding: calc(5.4rem + 42svh) 1.3rem 1.4rem; text-align: center; }
+  .hero-tagline { margin: 0 auto; }
+  .hero-buttons { position: relative; height: auto; padding: 0 1.3rem 1.8rem; flex-direction: column; gap: 1rem; background: none; border: 0; }
+  .hero-buttons .btn { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .particle { display: none; }
+}
+@media (max-width: 600px) {
+  .section { padding: 4rem 1rem 3rem; }
+  .dice-display { font-size: 4.5rem; }
+}
+
+/* ---------- Icônes illustrées (voir js/icones.js) ---------- */
+.ic { display: inline-block; flex: none; width: 1.5em; height: 1.5em; vertical-align: -.42em; overflow: hidden; text-indent: -99em; white-space: nowrap; font-style: normal; line-height: 1; background: url(../images/icones.webp) 0 0 / 1400% 1400% no-repeat; }
+.card-icon .ic, .dice-display .ic { width: 1.9em; height: 1.9em; vertical-align: middle; filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)); }
+.dice-display .ic { width: 1.5em; height: 1.5em; }

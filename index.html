@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La Taverne des Héros — Jouer à Donjons &amp; Dragons en ligne</title>
+  <meta name="description" content="Créez votre héros et jouez à Donjons &amp; Dragons en ligne avec vos amis : carte partagée, combats, dés et salon vocal.">
+  <meta name="theme-color" content="#0a0500">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="fr_FR">
+  <meta property="og:title" content="La Taverne des Héros">
+  <meta property="og:description" content="Jouez à Donjons &amp; Dragons en ligne avec vos amis : carte partagée, combats, dés et salon vocal.">
+  <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+
+  <!-- Polices médiévales -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Cinzel+Decorative:wght@400;700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+
+  <link rel="preload" as="image" href="images/dragon.webp">
+  <link rel="stylesheet" href="css/landing.css">
+</head>
+<body>
+
+  <!-- ============ NAVIGATION ============ -->
+  <nav class="nav" aria-label="Navigation principale">
+    <a class="nav-logo" href="#">⚔ La Taverne</a>
+    <ul class="nav-links">
+      <li><a href="#classes">Classes</a></li>
+      <li><a href="#dice">Dés</a></li>
+      <li><a href="#bestiary">Bestiaire</a></li>
+      <li><a href="#lore">Univers</a></li>
+      <li><a href="#spells">Sorts</a></li>
+    </ul>
+    <a class="btn btn-primary btn-small" href="auth.html">⚔ Jouer</a>
+  </nav>
+
+  <!-- ============ HERO ============ -->
+  <header class="hero">
+    <div class="hero-art" aria-hidden="true"><div class="scene">
+      <i class="eye"></i><i class="maw"></i><i class="cloud"></i><i class="cloud low"></i>
+      <i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i>
+    </div></div>
+    <div id="particles"></div>
+
+    <div class="hero-content">
+      <div class="hero-head">
+      <p class="hero-sub">Bienvenue, Aventurier</p>
+      <h1 class="hero-title">Donjons<br><span class="amp">&amp;</span> Dragons</h1>
+      <p class="hero-tagline">Le monde attend vos exploits. Forgez votre légende dans les flammes du destin — si vous en avez le courage.</p>
+      </div>
+      <div class="hero-buttons">
+        <a class="btn btn-primary" href="auth.html">⚔ Jouer</a>
+        <a class="btn btn-secondary" href="#classes">Découvrir les Classes</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ CLASSES (cartes générées par landing.js) ============ -->
+  <section id="classes" class="section">
+    <div class="section-header reveal"><span class="rune-line">⚔</span><h2 class="section-title">Les Classes</h2></div>
+    <div id="classes-grid" class="grid"></div>
+  </section>
+
+  <!-- ============ DÉS ============ -->
+  <section id="dice" class="section section-dark">
+    <div class="section-header reveal"><span class="rune-line">🎲</span><h2 class="section-title">Le Sort en est Jeté</h2></div>
+    <div class="dice-box reveal">
+      <p class="dice-intro">Choisissez votre dé</p>
+      <div id="dice-selector" class="dice-selector"></div>
+      <button id="dice-display" class="dice-display" aria-label="Lancer le dé">🎲</button>
+      <div id="dice-result" class="dice-result" role="status">—</div>
+      <div id="dice-label" class="dice-label"></div>
+      <div id="dice-history" class="dice-history"></div>
+      <button id="dice-roll" class="btn btn-primary">Lancer !</button>
+    </div>
+  </section>
+
+  <!-- ============ BESTIAIRE (cartes générées par landing.js) ============ -->
+  <section id="bestiary" class="section">
+    <div class="section-header reveal"><span class="rune-line">💀</span><h2 class="section-title">Le Bestiaire</h2></div>
+    <div id="bestiary-grid" class="grid"></div>
+  </section>
+
+  <!-- ============ UNIVERS ============ -->
+  <section id="lore" class="section section-dark">
+    <div class="section-header reveal"><span class="rune-line">📜</span><h2 class="section-title">L'Univers des Royaumes</h2></div>
+    <div class="lore-layout">
+      <div class="lore-text reveal">
+        <h3>Les Royaumes Oubliés</h3>
+        <p>Depuis l'aube des temps, les Royaumes Oubliés s'étendent au-delà de ce que l'œil peut percevoir. Des cités de cristal aux forêts éternelles, des abysses sous-marins aux citadelles célestes — chaque recoin regorge de mystères et de dangers.</p>
+        <p>Là où les dieux marchaient autrefois parmi les mortels, seules demeurent leurs empreintes : des temples croulants, des artefacts de puissance incommensurable, des prophéties gravées dans des langues oubliées depuis des millénaires.</p>
+        <p>Votre destin vous y attend. Les étoiles ont tracé votre chemin. Il ne reste qu'à trouver le courage de l'emprunter.</p>
+      </div>
+
+      <!-- Carte en relief (images/royaumes.jpg) annotée en SVG, viewBox 400×280 -->
+      <svg class="lore-map reveal" viewBox="0 0 400 280" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Carte des Royaumes Oubliés">
+        <image href="images/royaumes.jpg" width="400" height="280"/>
+
+        <!-- Routes -->
+        <g stroke="#3b1d08" stroke-width="1.4" stroke-dasharray="4 3" fill="none">
+          <path d="M160 122 C185 140 205 143 222 138 S255 122 275 113"/>
+          <path d="M160 122 Q148 170 163 222"/>
+        </g>
+
+        <!-- Villes -->
+        <g fill="#8b1a1a" stroke="#f2e8c9" stroke-width="1">
+          <circle cx="160" cy="122" r="3.2"/><circle cx="275" cy="113" r="3.2"/><circle cx="163" cy="222" r="3.2"/>
+        </g>
+        <g class="map-labels">
+          <text x="160" y="114">Miremonde</text>
+          <text x="275" y="105">Crâne-Noir</text>
+          <text x="163" y="236">Val des Ombres</text>
+          <svg x="106" y="60" width="22" height="22" viewBox="7 3 1 1"><image href="images/icones.webp" width="14" height="14"/></svg>
+          <text x="117" y="92" fill="#8b1a1a">Antre du Dragon</text>
+          <text x="200" y="273" class="map-legend">Les Royaumes Oubliés — Cartographie Partielle</text>
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <!-- ============ SORTS ============ -->
+  <section id="spells" class="section">
+    <div class="section-header reveal"><span class="rune-line">✨</span><h2 class="section-title">Grimoire des Sorts</h2></div>
+    <div class="spell-card reveal">
+      <div id="spell-card-body">
+        <h3 id="spell-name"></h3>
+        <p id="spell-school" class="spell-school"></p>
+        <p id="spell-desc" class="spell-desc"></p>
+        <p id="spell-components" class="spell-components"></p>
+      </div>
+      <button id="spell-btn" class="btn btn-secondary">Découvrir un Sort</button>
+    </div>
+  </section>
+
+  <!-- ============ PIED DE PAGE ============ -->
+  <footer class="footer">
+    <h3>⚔ La Taverne des Héros ⚔</h3>
+    <p>Forgé dans les flammes du destin · Dungeons &amp; Dragons · Fan Site Non-Officiel</p>
+    <p class="footer-emojis">🐉 ⚔ 🎲 ✦ 📜 ✦ 🎲 ⚔ 🐉</p>
+  </footer>
+
+  <script src="js/icones.js"></script>
+  <script src="js/landing.js"></script>
+</body>
+</html>

@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://api.github.com https://gist.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Table virtuelle — La Taverne des Héros</title>
+  <meta name="description" content="Créez votre personnage et jouez à Donjons &amp; Dragons en ligne : carte partagée, combats, dés et salon vocal.">
+  <meta name="theme-color" content="#0a0500">
+  <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Cinzel+Decorative:wght@400;700&family=IM+Fell+English:ital@0;1&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/auth.css">
+</head>
+<body>
+
+<!-- ======================================================================
+     ÉCRAN 1 : AUTHENTIFICATION
+     ====================================================================== -->
+<div class="scr on" id="auth">
+  <div class="auth-wrap">
+    <div class="auth-dragon">🐉</div>
+    <h1 class="auth-title">Donjons <span>&amp;</span> Dragons</h1>
+    <p class="auth-sub">✦ Table Virtuelle de Jeu ✦</p>
+
+    <div class="auth-box">
+      <div class="atabs">
+        <button class="atab on" id="tab-login" onclick="authTab('login')">Connexion</button>
+        <button class="atab" id="tab-reg" onclick="authTab('reg')">Créer un Compte</button>
+      </div>
+
+      <div id="form-login">
+        <label class="lbl" for="login-name">Nom d'utilisateur</label>
+        <input class="inp" id="login-name" type="text" placeholder="votre nom" autocomplete="username">
+        <label class="lbl" for="login-pass">Mot de passe</label>
+        <input class="inp" id="login-pass" type="password" placeholder="••••••" autocomplete="current-password">
+        <div class="ferr" role="alert" id="login-err"></div>
+        <button class="btn-main" onclick="withBusy(doLogin)">⚔ Se Connecter</button>
+      </div>
+
+      <div id="form-reg" style="display:none">
+        <label class="lbl" for="reg-name">Nom d'utilisateur</label>
+        <input class="inp" id="reg-name" type="text" placeholder="choisissez un nom" autocomplete="username">
+        <label class="lbl" for="reg-pass">Mot de passe</label>
+        <input class="inp" id="reg-pass" type="password" placeholder="au moins 8 caractères" autocomplete="new-password">
+        <label class="lbl" for="reg-pass2">Confirmez</label>
+        <input class="inp" id="reg-pass2" type="password" placeholder="répétez le mot de passe" autocomplete="new-password">
+        <div class="ferr" role="alert" id="reg-err"></div>
+        <button class="btn-main" onclick="withBusy(doRegister)">✦ Créer mon Compte</button>
+      </div>
+    </div>
+    <a class="back-link" href="index.html">← Retour à la Taverne</a>
+  </div>
+</div>
+
+
+<!-- ======================================================================
+     ÉCRAN 2 : TABLEAU DE BORD
+     ====================================================================== -->
+<div class="scr" id="dashboard">
+  <header class="dash-head">
+    <div class="dash-logo">⚔ Taverne des Héros</div>
+    <div class="dash-right">
+      <span class="cloud-status" id="dash-cloud-status"></span>
+      <span class="dash-user" id="dash-user"></span>
+      <button class="btn-sm" onclick="doLogout()">Déconnexion</button>
+      <button class="btn-sm" onclick="openModal('modal-pass')">🔒 Mot de passe</button>
+      <button class="btn-sm danger" onclick="doDeleteAccount()">🗑 Supprimer le compte</button>
+    </div>
+  </header>
+
+  <div class="dash-body">
+    <section class="dash-col">
+      <h2 class="dash-h">🗺 Mes Sessions (MJ)</h2>
+      <div id="dash-sessions"></div>
+
+      <label class="lbl" for="new-ses-name">Nom de la session</label>
+      <input class="inp" id="new-ses-name" type="text" placeholder="ex: La Crypte Maudite">
+      <button class="btn-main" onclick="submitNewSession()">+ Créer une Session</button>
+
+      <h2 class="dash-h" style="margin-top:1.6rem">🎭 Rejoindre une Session</h2>
+      <div id="dash-joined"></div>
+      <label class="lbl" for="join-code">Code de Session</label>
+      <input class="inp" id="join-code" type="text" placeholder="ex: KRAG" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase">
+      <button class="btn-main" onclick="submitJoin()">Rejoindre</button>
+    </section>
+
+    <section class="dash-col">
+      <h2 class="dash-h">🧙 Mes Personnages</h2>
+      <div id="dash-chars"></div>
+      <button class="btn-main" onclick="goCC()">+ Créer un Personnage</button>
+    </section>
+  </div>
+</div>
+
+
+<!-- ======================================================================
+     ÉCRAN 3 : CRÉATION DE PERSONNAGE
+     ====================================================================== -->
+<div class="scr" id="cc">
+  <div class="cc-wrap">
+    <h1 class="cc-title">⚔ Création de Personnage ⚔</h1>
+
+    <div class="cc-steps" id="cc-steps">
+      <button class="cc-step on" data-step="1" onclick="ccStep(1)">1 · Identité</button>
+      <button class="cc-step" data-step="2" onclick="ccStep(2)">2 · Race</button>
+      <button class="cc-step" data-step="3" onclick="ccStep(3)">3 · Classe</button>
+      <button class="cc-step" data-step="4" onclick="ccStep(4)">4 · Stats</button>
+      <button class="cc-step" data-step="5" onclick="ccStep(5)">5 · Équip.</button>
+      <button class="cc-step" data-step="6" onclick="ccStep(6)">6 · Histoire</button>
+    </div>
+
+    <!-- 1. Identité -->
+    <div class="step-panel on" id="step-1">
+      <label class="lbl" for="cc-name">Nom du Personnage</label>
+      <input class="inp" id="cc-name" type="text" placeholder="ex: Aelindra Nightwhisper">
+
+      <div class="lbl">Avatar</div>
+      <div class="av-grid" id="av-grid"></div>
+      <div class="av-upload">
+        <button class="btn-sm" onclick="qs('av-file').click()">📷 Photo</button>
+        <input type="file" id="av-file" accept="image/*" hidden>
+        <span class="av-prev" id="av-prev"></span>
+      </div>
+
+      <div class="lbl">Couleur du jeton</div>
+      <div class="color-grid" id="color-grid"></div>
+    </div>
+
+    <!-- 2. Race -->
+    <div class="step-panel" id="step-2">
+      <div class="pick-grid" id="race-grid"></div>
+      <div class="prev-box" id="race-prev">Choisissez une race.</div>
+    </div>
+
+    <!-- 3. Classe -->
+    <div class="step-panel" id="step-3">
+      <div class="pick-grid" id="class-grid"></div>
+      <div class="prev-box" id="class-prev">Choisissez une classe.</div>
+    </div>
+
+    <!-- 4. Caractéristiques -->
+    <div class="step-panel" id="step-4">
+      <p class="hint">27 points à répartir. Stats de 8 à 15. Les bonus raciaux s'ajoutent automatiquement.</p>
+      <div class="pool">Points restants : <b id="pool-left">27</b></div>
+      <div class="stat-grid" id="stat-grid"></div>
+      <div class="stat-actions">
+        <button class="btn-sm" onclick="rollStats()">🎲 Lancer</button>
+        <button class="btn-sm" onclick="resetStats()">↺ Reset</button>
+        <button class="btn-sm" onclick="stdStats()">⚖ Standard</button>
+      </div>
+      <h4 class="sub-h">Après bonus raciaux</h4>
+      <div class="stat-grid final" id="final-grid"></div>
+      <div class="derived">
+        <span>PV Max : <b id="cc-hp">—</b></span>
+        <span>CA Base : <b id="cc-ac">—</b></span>
+      </div>
+    </div>
+
+    <!-- 5. Équipement -->
+    <div class="step-panel" id="step-5">
+      <div class="lbl">Arme principale</div>
+      <div class="wpn-list" id="wpn-list"></div>
+      <div class="lbl">Or de départ</div>
+      <div class="prev-box" id="cc-gold">—</div>
+    </div>
+
+    <!-- 6. Histoire -->
+    <div class="step-panel" id="step-6">
+      <label class="lbl" for="cc-align">Alignement</label>
+      <select class="inp" id="cc-align"></select>
+      <label class="lbl" for="cc-bg">Background</label>
+      <select class="inp" id="cc-bg"></select>
+      <label class="lbl" for="cc-notes">Description</label>
+      <textarea class="inp" id="cc-notes" rows="5" placeholder="Vos origines, motivations, traits..."></textarea>
+    </div>
+
+    <div class="cc-nav">
+      <button class="btn-sm" onclick="ccBack()">Annuler</button>
+      <button class="btn-sm" id="cc-prev" onclick="ccStep(_ccStep - 1)">← Précédent</button>
+      <button class="btn-main" id="cc-next" onclick="ccStep(_ccStep + 1)">Suivant →</button>
+      <button class="btn-main" id="cc-create" onclick="createChar()">⚔ Créer le Personnage</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ======================================================================
+     ÉCRAN 4 : TABLE VIRTUELLE (VTT)
+     ====================================================================== -->
+<div class="scr" id="vtt">
+
+  <!-- ===== Panneau gauche ===== -->
+  <aside class="lp">
+    <div class="seshdr" id="seshdr"></div>
+
+    <div class="lp-scroll">
+      <h4 class="lp-h">Personnages &amp; Créatures</h4>
+      <div id="pllist"></div>
+
+      <!-- Outils du MJ -->
+      <div id="mjtools">
+        <h4 class="lp-h">Outils Carte</h4>
+        <div class="tool-grid" id="tool-grid">
+          <button class="tbtn on" data-tool="sel"   onclick="setTool('sel')">↖ Sélect.</button>
+          <button class="tbtn" data-tool="wall"  onclick="setTool('wall')">█ Mur</button>
+          <button class="tbtn" data-tool="floor" onclick="setTool('floor')">⬜ Sol</button>
+          <button class="tbtn" data-tool="door"  onclick="setTool('door')">🚪 Porte</button>
+          <button class="tbtn" data-tool="water" onclick="setTool('water')">〰 Eau</button>
+          <button class="tbtn" data-tool="forest" onclick="setTool('forest')">🌲 Forêt</button>
+          <button class="tbtn" data-tool="road"  onclick="setTool('road')">— Chemin</button>
+          <button class="tbtn" data-tool="rock"  onclick="setTool('rock')">🪨 Roche</button>
+          <button class="tbtn" data-tool="torch" onclick="setTool('torch')">🔥 Torche</button>
+          <button class="tbtn" data-tool="wood"  onclick="setTool('wood')">🟫 Plancher</button>
+          <button class="tbtn" data-tool="sand"  onclick="setTool('sand')">🏜 Sable</button>
+          <button class="tbtn" data-tool="snow"  onclick="setTool('snow')">❄ Neige</button>
+          <button class="tbtn" data-tool="lava"  onclick="setTool('lava')" title="Les joueurs ne peuvent pas la traverser">🌋 Lave</button>
+          <button class="tbtn" data-tool="erase" onclick="setTool('erase')">✕ Gomme</button>
+          <button class="tbtn" onclick="clearMap()">🗑 Effacer</button>
+        </div>
+
+        <h4 class="lp-h">Décor</h4>
+        <div class="tool-grid" id="prop-grid">
+          <button class="tbtn" data-tool="chest" onclick="setTool('chest')" title="Le premier héros qui l'ouvre reçoit un butin">🎁 Coffre</button>
+          <button class="tbtn" data-tool="table" onclick="setTool('table')">🪑 Table</button>
+          <button class="tbtn" data-tool="barrel" onclick="setTool('barrel')">🛢 Tonneau</button>
+          <button class="tbtn" data-tool="crate" onclick="setTool('crate')">📦 Caisse</button>
+          <button class="tbtn" data-tool="column" onclick="setTool('column')">🏛 Colonne</button>
+          <button class="tbtn" data-tool="statue" onclick="setTool('statue')">🗿 Statue</button>
+          <button class="tbtn" data-tool="stairs" onclick="setTool('stairs')">⬆ Escalier</button>
+          <button class="tbtn" data-tool="fire"  onclick="setTool('fire')" title="Éclaire les alentours">🏕 Feu de camp</button>
+        </div>
+
+        <h4 class="lp-h">Fond de Carte (MJ)</h4>
+        <div class="bg-row">
+          <button class="bgb" data-bg="dungeon" onclick="setBg('dungeon')">🏚 Donjon</button>
+          <button class="bgb" data-bg="taverne" onclick="setBg('taverne')">🍺 Taverne</button>
+          <button class="bgb" data-bg="foret"   onclick="setBg('foret')">🌲 Forêt</button>
+          <button class="bgb" data-bg="plaine"  onclick="setBg('plaine')">🌾 Plaine</button>
+          <button class="bgb" data-bg="cave"    onclick="setBg('cave')">⛏ Caverne</button>
+          <button class="bgb" data-bg="village" onclick="setBg('village')">🏘 Village</button>
+          <button class="bgb" data-bg="crypte"  onclick="setBg('crypte')">⚰ Crypte</button>
+          <button class="bgb" data-bg="neige"   onclick="setBg('neige')">❄ Neige</button>
+          <button class="bgb" data-bg="volcan"  onclick="setBg('volcan')">🌋 Volcan</button>
+          <button class="bgb" data-bg="navire"  onclick="setBg('navire')">⛵ Navire</button>
+          <button class="bgb" data-bg="none"    onclick="setBg('none')">⬛ Vide</button>
+          <button class="bgb span2" id="fog-btn" onclick="toggleFog()" title="Les joueurs ne voient que ce qui entoure leurs personnages">🌫 Brouillard de guerre</button>
+          <button class="bgb span2" id="dark-btn" onclick="toggleDark()" title="Il faut une torche, ou une race qui voit dans le noir">🌙 Obscurité</button>
+        </div>
+
+        <h4 class="lp-h">Cartes enregistrées</h4>
+        <div id="map-list"></div>
+        <button class="btn-sm wide" onclick="saveMap()" title="Décor, murs et monstres">💾 Enregistrer cette carte</button>
+
+        <h4 class="lp-h">Invoquer Créature</h4>
+        <div class="spawn-tabs">
+          <button class="stab on" id="stab-mon"  onclick="spawnTab('mon')">⚔ Monstres</button>
+          <button class="stab"    id="stab-boss" onclick="spawnTab('boss')">★ Boss</button>
+        </div>
+        <div id="spawn-list"></div>
+        <button class="btn-sm wide" onclick="openModal('modal-cmon')">+ Créer Custom</button>
+
+        <h4 class="lp-h">Combat</h4>
+        <div class="tool-grid">
+          <button class="tbtn" onclick="rollInitiative()">⚡ Initiative</button>
+          <button class="tbtn" onclick="nextTurn()">▶ Suivant</button>
+          <button class="tbtn" onclick="healAll()">💚 Soigner</button>
+          <button class="tbtn" onclick="hurtAll()">🩸 Blesser</button>
+          <button class="tbtn" onclick="shortRest()" title="Quelques PV et les capacités « repos court »">☕ Repos court</button>
+          <button class="tbtn" onclick="longRest()" title="PV, mana et emplacements de sorts au maximum">🏕 Repos long</button>
+          <button class="tbtn" onclick="endCombat()">🕊 Fin combat</button>
+        </div>
+
+        <h4 class="lp-h">🎵 Sons d'Ambiance</h4>
+        <div id="amb-list"></div>
+        <div class="vol-row">
+          <input type="range" id="amb-vol" min="0" max="1" step="0.05" value="0.35" oninput="setAmbVol(this.value)">
+          <span id="amb-vol-val">35%</span>
+        </div>
+        <div class="amb-status" id="amb-status">Aucune ambiance</div>
+        <button class="btn-sm wide" onclick="stopAmbience()">⏹ Arrêter</button>
+      </div>
+
+      <!-- Outils du joueur -->
+      <div id="pltools">
+        <h4 class="lp-h">Actions</h4>
+        <div class="tool-grid">
+          <button class="tbtn on" id="pt-mv"  onclick="setPTool('mv')">👣 Déplacer</button>
+          <button class="tbtn"    id="pt-atk" onclick="setPTool('atk')">⚔ Attaquer</button>
+        </div>
+        <div class="hint" id="pthint"></div>
+        <div class="turn-status" id="turn-status"></div>
+
+        <h4 class="lp-h">🎵 Ambiance</h4>
+        <div class="amb-compact" id="amb-list-pl"></div>
+
+        <h4 class="lp-h">Dés rapides</h4>
+        <div class="qd-row">
+          <button class="qd" data-ico="D4" onclick="quickRoll(4)">D4</button>
+          <button class="qd" data-ico="D6" onclick="quickRoll(6)">D6</button>
+          <button class="qd" data-ico="D8" onclick="quickRoll(8)">D8</button>
+          <button class="qd" data-ico="D20" onclick="quickRoll(20)">D20</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation basse -->
+    <nav class="lp-nav" id="lp-nav">
+      <button onclick="mapFocus()">🗺 Carte</button>
+      <button onclick="openRules()">📜 Règles</button>
+      <button onclick="openShop()">🏪 Shop</button>
+      <button onclick="openNotes()">📝 Notes</button>
+      <button onclick="openSpellsMJ()">✨ Sorts</button>
+      <button onclick="goHome()">🏠 Accueil</button>
+      <button class="full" onclick="openJournal()">📋 Journal de campagne</button>
+    </nav>
+    <nav class="lp-nav" id="player-nav">
+      <button class="full" onclick="openJournal()">📋 Journal de campagne</button>
+      <button onclick="openRules()">📜 Règles</button>
+      <button onclick="openShop()">🏪 Shop</button>
+      <button onclick="goHome()">🏠 Accueil</button>
+    </nav>
+  </aside>
+
+  <!-- ===== Zone carte ===== -->
+  <main id="maparea">
+    <canvas id="mc" aria-label="Carte de jeu"></canvas>
+
+    <div class="maptop">
+      <span id="bgbar-top" class="bgbar">
+        <span class="mt-lbl">Fond:</span>
+        <button class="bgb" data-bg="dungeon" onclick="setBg('dungeon')" title="Donjon">🏚</button>
+        <button class="bgb" data-bg="taverne" onclick="setBg('taverne')" title="Taverne">🍺</button>
+        <button class="bgb" data-bg="foret"   onclick="setBg('foret')"   title="Forêt">🌲</button>
+        <button class="bgb" data-bg="plaine"  onclick="setBg('plaine')"  title="Plaine">🌾</button>
+        <button class="bgb" data-bg="cave"    onclick="setBg('cave')"    title="Caverne">⛏</button>
+        <button class="bgb" data-bg="village" onclick="setBg('village')" title="Village">🏘</button>
+        <button class="bgb" data-bg="crypte"  onclick="setBg('crypte')"  title="Crypte">⚰</button>
+        <button class="bgb" data-bg="neige"   onclick="setBg('neige')"   title="Neige">❄</button>
+        <button class="bgb" data-bg="volcan"  onclick="setBg('volcan')"  title="Volcan">🌋</button>
+        <button class="bgb" data-bg="navire"  onclick="setBg('navire')"  title="Navire">⛵</button>
+        <button class="bgb" data-bg="none"    onclick="setBg('none')"    title="Vide">⬛</button>
+      </span>
+
+      <span class="zoombar">
+        <button class="zbtn" onclick="setZoom(G.zoom / 1.25)" aria-label="Dézoomer">−</button>
+        <span class="zoom-val" id="zoom-val">100%</span>
+        <button class="zbtn" onclick="setZoom(G.zoom * 1.25)" aria-label="Zoomer">+</button>
+        <button class="zbtn" onclick="fitMap()" title="Voir toute la carte (F)">⤢ Ajuster</button>
+      </span>
+
+      <button class="zbtn on" id="grid-btn" onclick="toggleGrid()">Grille</button>
+      <button class="zbtn danger" id="clear-tok-btn" onclick="clearMonsterTokens()">✕ Jetons</button>
+
+      <span class="voice-panel" id="voice-panel">
+        <button class="zbtn" id="voice-btn" onclick="voiceToggle()">🎙 Rejoindre le vocal</button>
+        <button class="zbtn" id="voice-mute" onclick="voiceMute()" style="display:none">🔇 Couper</button>
+        <span class="voice-status" id="voice-status" role="status"></span>
+        <span class="voice-meter" id="voice-meter" style="display:none"><i id="voice-level"></i></span>
+        <span class="voice-users" id="voice-users"></span>
+      </span>
+
+      <span class="turndisp" id="turndisp"></span>
+    </div>
+
+    <div class="turn-bar" id="turn-bar" style="display:none">
+      <div class="init-strip" id="init-strip" aria-label="Ordre du combat"></div>
+      <span id="tb-name"></span>
+      <span class="tb-txt" id="tb-txt"></span>
+      <button class="zbtn" id="tb-atk" onclick="turnBarAttack()">⚔ Attaquer</button>
+      <button class="zbtn" id="tb-dash" onclick="dash()" title="Utilise votre action pour vous déplacer une deuxième fois">💨 Sprint</button>
+      <button class="zbtn" id="tb-end" onclick="endTurn()">✓ Fin de Tour</button>
+    </div>
+
+    <div class="logpanel">
+      <button class="log-h" id="log-btn" aria-expanded="true" onclick="toggleLog()">📜 Journal de Partie</button>
+      <div class="log-body" id="log"></div>
+    </div>
+  </main>
+
+  <!-- ===== Panneau droit ===== -->
+  <aside class="rp">
+    <div class="rp-tabs" id="rp-tabs">
+      <button class="rtab on" data-rp="char"   onclick="rpTab('char')">Perso</button>
+      <button class="rtab" data-rp="dice"   onclick="rpTab('dice')">Dés</button>
+      <button class="rtab" data-rp="spells" onclick="rpTab('spells')">Sorts</button>
+      <button class="rtab" data-rp="gold"   onclick="rpTab('gold')" aria-label="Or et inventaire" title="Or et inventaire">💰</button>
+      <button class="rtab" data-rp="ai"     onclick="rpTab('ai')">🤖 IA</button>
+    </div>
+
+    <div class="rp-panel on" id="rp-char"></div>
+
+    <div class="rp-panel" id="rp-dice">
+      <div class="dice-box">
+        <div class="dice-total" id="dice-total">—</div>
+        <div class="dice-pips" id="dice-pips"></div>
+        <div class="dice-sub" id="dice-sub">Lancez un dé</div>
+      </div>
+
+      <h4 class="lp-h">Dés Rapides</h4>
+      <div class="qd-row wrap">
+        <button class="qd" data-ico="D4" onclick="quickRoll(4)">D4</button>
+        <button class="qd" data-ico="D6" onclick="quickRoll(6)">D6</button>
+        <button class="qd" data-ico="D8" onclick="quickRoll(8)">D8</button>
+        <button class="qd" data-ico="D10" onclick="quickRoll(10)">D10</button>
+        <button class="qd" data-ico="D12" onclick="quickRoll(12)">D12</button>
+        <button class="qd" data-ico="D20" onclick="quickRoll(20)">D20</button>
+        <button class="qd" data-ico="D100" onclick="quickRoll(100)">D100</button>
+        <button class="qd" data-ico="pièce" onclick="quickRoll(2)">Pile</button>
+      </div>
+
+      <h4 class="lp-h">🎲 Dé Personnalisé</h4>
+      <div class="cd-row">
+        <label>Nombre <input class="inp sm" id="cd-n" type="number" min="1" max="20" value="1" oninput="cdFormula()"></label>
+        <label>D
+          <select class="inp sm" id="cd-faces" onchange="cdFormula()">
+            <option>4</option><option>6</option><option>8</option><option>10</option><option>12</option>
+            <option selected>20</option><option>100</option><option value="free">Libre</option>
+          </select>
+        </label>
+        <label id="cd-free-wrap" style="display:none">Faces <input class="inp sm" id="cd-free" type="number" min="2" max="9999" value="30" oninput="cdFormula()"></label>
+        <label>Mod. <input class="inp sm" id="cd-mod" type="number" value="0" oninput="cdFormula()"></label>
+      </div>
+      <div class="mode-row">
+        <button class="zbtn on" data-mode="normal" onclick="cdMode('normal')">Normal</button>
+        <button class="zbtn" data-mode="adv" onclick="cdMode('adv')">Avantage</button>
+        <button class="zbtn" data-mode="dis" onclick="cdMode('dis')">Désavantage</button>
+      </div>
+      <div class="cd-formula" id="cd-formula">1D20</div>
+      <button class="btn-main" onclick="customRoll()">⚔ Lancer !</button>
+
+      <h4 class="lp-h">Historique</h4>
+      <div id="dice-hist"></div>
+    </div>
+
+    <div class="rp-panel" id="rp-spells"></div>
+    <div class="rp-panel" id="rp-gold"></div>
+
+    <div class="rp-panel ai-panel" id="rp-ai">
+      <div class="ai-log" id="ai-log"></div>
+      <div class="ai-form">
+        <textarea class="inp" id="ai-input" rows="2" placeholder="Votre question…"></textarea>
+        <button class="btn-sm" onclick="aiSend()">Envoyer</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ===== Petit écran : choix du panneau ===== -->
+  <nav id="mob-bar" aria-label="Panneaux">
+    <button data-pane="left" onclick="showPane('left')">🛠 Outils</button>
+    <button data-pane="map" class="on" onclick="showPane('map')">🗺 Carte</button>
+    <button data-pane="right" onclick="showPane('right')">📋 Fiche</button>
+  </nav>
+</div>
+
+
+<!-- ======================================================================
+     POPUPS, TOAST ET MODALES
+     ====================================================================== -->
+<div id="notif" role="status"></div>
+<div id="tpop"></div>
+
+<div id="boss-pop" class="overlay">
+  <div class="boss-card" id="boss-card"></div>
+</div>
+
+<!-- ---- Choix du personnage ---- -->
+<div class="modal" id="modal-pick-char">
+  <div class="modal-box">
+    <h3>🧙 Choisir votre Personnage</h3>
+    <p class="hint">Sélectionnez le personnage avec lequel rejoindre cette session.</p>
+    <div id="pick-list"></div>
+    <button class="btn-main" onclick="closeModal('modal-pick-char'); goCC()">+ Créer un nouveau personnage</button>
+    <button class="btn-sm wide" onclick="closeModal('modal-pick-char')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Mot de passe ---- -->
+<div class="modal" id="modal-pass">
+  <div class="modal-box">
+    <h3>🔒 Changer de mot de passe</h3>
+    <label class="lbl" for="pw-old">Mot de passe actuel</label>
+    <input class="inp" id="pw-old" type="password" autocomplete="current-password">
+    <label class="lbl" for="pw-new">Nouveau mot de passe</label>
+    <input class="inp" id="pw-new" type="password" placeholder="au moins 8 caractères" autocomplete="new-password">
+    <div class="ferr" role="alert" id="pw-err"></div>
+    <button class="btn-main" onclick="withBusy(changePassword)">Enregistrer</button>
+    <button class="btn-sm wide" onclick="closeModal('modal-pass')">Annuler</button>
+  </div>
+</div>
+
+<!-- ---- Créature personnalisée ---- -->
+<div class="modal" id="modal-cmon">
+  <div class="modal-box">
+    <h3>👹 Créer une Créature</h3>
+    <div class="cm-prev" id="cm-prev">👹</div>
+    <div class="form-grid">
+      <div class="span2 cm-pick" id="cm-pick"></div>
+      <input id="cm-emoji" type="hidden" value="👹">
+      <label class="span2">Ou votre propre image <input class="inp" id="cm-file" type="file" accept=".jpg,.jpeg,.png,image/*"></label>
+      <label class="span2">Nom * <input class="inp" id="cm-name" placeholder="ex: Goule Ancienne"></label>
+      <label>PV Max <input class="inp" id="cm-hp" type="number" value="30" min="1"></label>
+      <label>Classe d'Armure <input class="inp" id="cm-ac" type="number" value="13" min="1"></label>
+      <label>Dé de dégâts
+        <select class="inp" id="cm-dd"><option>4</option><option selected>6</option><option>8</option><option>10</option><option>12</option></select>
+      </label>
+      <label>Nombre de dés <input class="inp" id="cm-nd" type="number" value="1" min="1" max="10"></label>
+      <label>Portée (cases) <input class="inp" id="cm-range" type="number" value="1" min="1" max="12"></label>
+      <label>Bonus Attaque <input class="inp" id="cm-atk" type="number" value="4"></label>
+      <label>DEX initiative <input class="inp" id="cm-dex" type="number" value="10" min="1" max="30"></label>
+      <label>CR <input class="inp" id="cm-cr" value="1"></label>
+      <label class="span2">Type
+        <select class="inp" id="cm-type" onchange="cmType()"><option value="mon">Monstre normal</option><option value="boss">★ BOSS</option></select>
+      </label>
+      <label class="span2" id="cm-boss-wrap" style="display:none">Description
+        <textarea class="inp" id="cm-boss-desc" rows="3" placeholder="Pouvoirs, lore, faiblesses..."></textarea>
+      </label>
+    </div>
+    <button class="btn-main" onclick="createCustomMonster()">👹 Placer sur la carte</button>
+    <button class="btn-sm wide" onclick="closeModal('modal-cmon')">Annuler</button>
+  </div>
+</div>
+
+<!-- ---- Boutique ---- -->
+<div class="modal" id="modal-shop">
+  <div class="modal-box wide">
+    <h3>🏪 Boutiques &amp; Services</h3>
+    <div class="shop-tabs" id="shop-tabs"></div>
+    <div id="shop-list"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-shop')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Sorts du MJ ---- -->
+<div class="modal" id="modal-spells-mj">
+  <div class="modal-box wide">
+    <h3>✨ Création de Sorts — MJ</h3>
+    <p class="hint">Créez des sorts uniques pour votre campagne. Ils seront distribués à tous les lanceurs de sorts de la session.</p>
+    <div class="form-grid">
+      <label class="span2">Nom * <input class="inp" id="ms-name"></label>
+      <label>Icône / Emoji <input class="inp" id="ms-icon" value="✨" maxlength="4"></label>
+      <label>Niveau
+        <select class="inp" id="ms-level"></select>
+      </label>
+      <label>École
+        <select class="inp" id="ms-school"></select>
+      </label>
+      <label>Dégâts <input class="inp" id="ms-dmg" placeholder="ex: 6d8 feu"></label>
+      <label>Portée <input class="inp" id="ms-range" placeholder="ex: 9 cases, Contact"></label>
+      <label>Durée <input class="inp" id="ms-dur" placeholder="ex: Concentration 1 min"></label>
+      <label>Jet de Sauvegarde <input class="inp" id="ms-save" placeholder="ex: CON DD 15"></label>
+      <label>Temps d'incantation <input class="inp" id="ms-cast" value="1 action"></label>
+      <label class="span2">Description * <textarea class="inp" id="ms-desc" rows="3"></textarea></label>
+    </div>
+    <button class="btn-main" onclick="createMJSpell()">✨ Créer &amp; Distribuer le Sort</button>
+    <h4 class="lp-h">Sorts créés dans cette session</h4>
+    <div id="ms-list"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-spells-mj')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Notes du MJ ---- -->
+<div class="modal" id="modal-notes">
+  <div class="modal-box">
+    <h3>📝 Notes privées du MJ</h3>
+    <textarea class="inp" id="mj-notes" rows="14" placeholder="Vos notes secrètes: PNJ, secrets, plans de donjon, quêtes..."></textarea>
+    <button class="btn-main" onclick="saveNotes(true)">💾 Sauvegarder les Notes</button>
+    <button class="btn-sm wide" onclick="closeModal('modal-notes')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Journal de campagne (partagé) ---- -->
+<div class="modal" id="modal-journal">
+  <div class="modal-box">
+    <h3>📋 Journal de campagne</h3>
+    <textarea class="inp" id="jr-txt" rows="4" maxlength="1500" aria-label="Nouveau récit" placeholder="Que s'est-il passé dans l'aventure ? Tous les joueurs pourront le lire."></textarea>
+    <button class="btn-main" onclick="addJournal()">Ajouter au journal</button>
+    <div id="jr-list"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-journal')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Salon vocal ---- -->
+<div class="modal" id="modal-voice">
+  <div class="modal-box">
+    <h3>🎙 Autoriser l'accès au Micro</h3>
+    <p>Votre navigateur va vous demander l'accès au micro. La mise en relation prend une dizaine de secondes.</p>
+    <p class="voice-role" id="vm-role"></p>
+    <div class="privacy">🔒 Le son passe directement entre les participants, sans être enregistré. Pour établir la liaison, votre adresse réseau est partagée avec les joueurs de la table.</div>
+    <div class="cc-final">
+      <button class="btn-sm" onclick="closeModal('modal-voice')">Annuler</button>
+      <button class="btn-main" onclick="voiceStart()">🎙 Autoriser le Micro</button>
+    </div>
+  </div>
+</div>
+
+<!-- ---- Règles ---- -->
+<div class="modal" id="modal-rules">
+  <div class="modal-box xl">
+    <h3>📜 Règles Complètes de D&amp;D 5e</h3>
+    <div class="rules-tabs" id="rules-tabs">
+      <button class="rtab on" data-rt="fond" onclick="rulesTab('fond')">Fondamentaux</button>
+      <button class="rtab" data-rt="combat" onclick="rulesTab('combat')">Combat</button>
+      <button class="rtab" data-rt="carac" onclick="rulesTab('carac')">Caractéristiques</button>
+      <button class="rtab" data-rt="magie" onclick="rulesTab('magie')">Magie</button>
+      <button class="rtab" data-rt="classes" onclick="rulesTab('classes')">Classes</button>
+      <button class="rtab" data-rt="races" onclick="rulesTab('races')">Races</button>
+      <button class="rtab" data-rt="cond" onclick="rulesTab('cond')">Conditions</button>
+      <button class="rtab" data-rt="equip" onclick="rulesTab('equip')">Équipement</button>
+      <button class="rtab" data-rt="mj" onclick="rulesTab('mj')">✨ Sorts MJ</button>
+    </div>
+
+    <div class="rules-body">
+
+      <div class="rules-panel on" id="rules-fond">
+        <div class="rule-block"><h4>Le D20</h4><p>Pour presque toute action incertaine, lancez un D20, ajoutez le modificateur de la caractéristique concernée et votre bonus de maîtrise si applicable, puis comparez au Degré de Difficulté (DD). Égalité ou plus = réussite. Un 20 naturel est un critique, un 1 naturel un fumble.</p></div>
+        <div class="rule-block"><h4>Degrés de Difficulté</h4>
+          <table class="rt"><tr><th>Difficulté</th><th>DD</th><th>Exemple</th></tr>
+            <tr><td>Triviale</td><td>5</td><td>Ouvrir une porte non verrouillée</td></tr>
+            <tr><td>Facile</td><td>10</td><td>Escalader un mur avec des prises</td></tr>
+            <tr><td>Moyen</td><td>15</td><td>Crocheter une serrure simple</td></tr>
+            <tr><td>Difficile</td><td>20</td><td>Traverser un abîme à la corde</td></tr>
+            <tr><td>Très difficile</td><td>25</td><td>Soulever un rocher de 200kg</td></tr>
+            <tr><td>Quasi impossible</td><td>30</td><td>Persuader un dragon de partir</td></tr></table></div>
+        <div class="rule-block"><h4>Avantage &amp; Désavantage</h4><p>Avec avantage, lancez 2D20 et gardez le plus haut ; avec désavantage, gardez le plus bas. Avantage et désavantage s'annulent.</p></div>
+        <div class="rule-block"><h4>Repos</h4><p><b>Repos court (1 h)</b> : dépensez des dés de vie pour récupérer des PV. <b>Repos long (8 h)</b> : récupérez tous vos PV, la moitié de vos dés de vie et tous vos emplacements de sorts.</p></div>
+        <div class="rule-block"><h4>Inspiration</h4><p>Le MJ peut accorder l'inspiration pour récompenser un bon jeu de rôle. Elle se dépense pour obtenir l'avantage sur un jet.</p></div>
+      </div>
+
+      <div class="rules-panel" id="rules-combat">
+        <div class="rule-block"><h4>Initiative</h4><p>Chaque participant lance D20 + modificateur de DEX. L'ordre est décroissant. En cas d'égalité, les joueurs passent avant les monstres.</p></div>
+        <div class="rule-block"><h4>Un tour de combat</h4><p><b>Déplacement</b> : environ 9 m. <b>Action</b> : Attaquer, Lancer un sort, Foncer, Esquiver, Aider, Se cacher, Chercher, Utiliser un objet. <b>Action bonus</b> : si une capacité le permet. <b>Réaction</b> : une fois par round.</p></div>
+        <div class="rule-block"><h4>Résolution d'une attaque</h4><ol><li>Choisissez une cible à portée.</li><li>Lancez D20 + modificateur + maîtrise.</li><li>Si le total atteint la CA de la cible, l'attaque touche.</li><li>Lancez les dés de dégâts et ajoutez le modificateur ; un critique double les dés.</li></ol></div>
+        <div class="rule-block"><h4>Mourir à 0 PV</h4><p>À 0 PV, faites un jet de mort (D20) à chaque tour : 10 ou plus = succès, moins = échec. 3 succès = stabilisé, 3 échecs = mort. Un 20 rend 1 PV, un 1 compte pour 2 échecs.</p></div>
+        <div class="rule-block"><h4>Classe d'Armure</h4>
+          <table class="rt"><tr><th>Armure</th><th>CA</th></tr>
+            <tr><td>Sans armure</td><td>10 + DEX</td></tr><tr><td>Cuir</td><td>11 + DEX</td></tr>
+            <tr><td>Cuir clouté</td><td>12 + DEX</td></tr><tr><td>Cotte de mailles</td><td>16 (FOR 13)</td></tr>
+            <tr><td>Plastron</td><td>17 (FOR 15)</td></tr><tr><td>Armure complète</td><td>18 (FOR 15)</td></tr>
+            <tr><td>Bouclier</td><td>+2</td></tr></table></div>
+      </div>
+
+      <div class="rules-panel" id="rules-carac">
+        <div class="rule-block"><h4>Les 6 caractéristiques</h4>
+          <table class="rt"><tr><th>Stat</th><th>Gouverne</th><th>Jets types</th></tr>
+            <tr><td>FOR</td><td>Puissance physique</td><td>Athlétisme, attaques de mêlée</td></tr>
+            <tr><td>DEX</td><td>Agilité, réflexes</td><td>Acrobaties, Discrétion, attaques à distance</td></tr>
+            <tr><td>CON</td><td>Endurance</td><td>Concentration, résistance au poison</td></tr>
+            <tr><td>INT</td><td>Raisonnement, mémoire</td><td>Arcanes, Histoire, Investigation</td></tr>
+            <tr><td>SAG</td><td>Perception, intuition</td><td>Perception, Médecine, Survie</td></tr>
+            <tr><td>CHA</td><td>Force de personnalité</td><td>Persuasion, Tromperie, Intimidation</td></tr></table></div>
+        <div class="rule-block"><h4>Modificateurs</h4>
+          <table class="rt"><tr><th>Valeur</th><th>Mod.</th></tr>
+            <tr><td>1</td><td>−5</td></tr><tr><td>2–3</td><td>−4</td></tr><tr><td>4–5</td><td>−3</td></tr><tr><td>6–7</td><td>−2</td></tr>
+            <tr><td>8–9</td><td>−1</td></tr><tr><td>10–11</td><td>+0</td></tr><tr><td>12–13</td><td>+1</td></tr><tr><td>14–15</td><td>+2</td></tr>
+            <tr><td>16–17</td><td>+3</td></tr><tr><td>18–19</td><td>+4</td></tr><tr><td>20</td><td>+5</td></tr><tr><td>30</td><td>+10</td></tr></table></div>
+        <div class="rule-block"><h4>Bonus de maîtrise</h4>
+          <table class="rt"><tr><th>Niveau</th><th>Bonus</th></tr><tr><td>1–4</td><td>+2</td></tr><tr><td>5–8</td><td>+3</td></tr><tr><td>9–12</td><td>+4</td></tr><tr><td>13–16</td><td>+5</td></tr><tr><td>17–20</td><td>+6</td></tr></table></div>
+        <div class="rule-block"><h4>Compétences</h4>
+          <table class="rt"><tr><th>Stat</th><th>Compétences</th></tr>
+            <tr><td>FOR</td><td>Athlétisme</td></tr><tr><td>DEX</td><td>Acrobaties, Escamotage, Discrétion</td></tr>
+            <tr><td>INT</td><td>Arcanes, Histoire, Investigation, Nature, Religion</td></tr>
+            <tr><td>SAG</td><td>Dressage, Perspicacité, Médecine, Perception, Survie</td></tr>
+            <tr><td>CHA</td><td>Tromperie, Intimidation, Représentation, Persuasion</td></tr></table></div>
+      </div>
+
+      <div class="rules-panel" id="rules-magie">
+        <div class="rule-block"><h4>Emplacements de sorts</h4>
+          <table class="rt"><tr><th>Niveau perso</th><th>Emplacements</th></tr>
+            <tr><td>1</td><td>2 × N1</td></tr><tr><td>2</td><td>3 × N1</td></tr><tr><td>3</td><td>4 × N1 + 2 × N2</td></tr>
+            <tr><td>5</td><td>4 / 3 / 2</td></tr><tr><td>9</td><td>4 / 3 / 3 / 3 / 1</td></tr></table></div>
+        <div class="rule-block"><h4>Concentration</h4><p>Quand vous subissez des dégâts en maintenant un sort, faites un jet de CON : DD = max(10, dégâts ÷ 2).</p></div>
+        <div class="rule-block"><h4>Sorts emblématiques</h4>
+          <table class="rt"><tr><th>Niv.</th><th>Sort</th><th>Effet</th></tr>
+            <tr><td>Tour</td><td>Flamme sacrée</td><td>Sauvegarde DEX ou 1d8 radiant</td></tr>
+            <tr><td>1</td><td>Projectile magique</td><td>3 × 1d4+1</td></tr>
+            <tr><td>2</td><td>Rayon ardent</td><td>3 rayons de 2d6 feu</td></tr>
+            <tr><td>3</td><td>Boule de Feu</td><td>Zone 6 m, DEX DD 15, 8d6 feu</td></tr>
+            <tr><td>3</td><td>Éclair</td><td>Ligne 30 m, DEX DD 15, 8d6 foudre</td></tr>
+            <tr><td>9</td><td>Vœu</td><td>Effet illimité</td></tr></table></div>
+      </div>
+
+      <div class="rules-panel" id="rules-classes"></div>
+      <div class="rules-panel" id="rules-races"></div>
+
+      <div class="rules-panel" id="rules-cond">
+        <div class="rule-block"><h4>Conditions</h4>
+          <table class="rt"><tr><th>Condition</th><th>Effets</th></tr>
+            <tr><td>Aveuglé</td><td>Rate automatiquement les jets de vue ; désavantage à l'attaque, avantage contre vous.</td></tr>
+            <tr><td>Charmé</td><td>Ne peut attaquer le charmeur ; celui-ci a l'avantage aux interactions sociales.</td></tr>
+            <tr><td>Sourd</td><td>N'entend rien ; rate les jets liés à l'ouïe.</td></tr>
+            <tr><td>Épuisé</td><td>6 niveaux cumulatifs : désavantage aux jets, vitesse réduite, PV max réduits… le 6e niveau est la mort.</td></tr>
+            <tr><td>Effrayé</td><td>Désavantage tant que la source est visible ; ne peut s'en approcher volontairement.</td></tr>
+            <tr><td>Agrippé</td><td>Vitesse 0 ; prend fin si l'agrippeur est incapable d'agir ou écarté.</td></tr>
+            <tr><td>Incapacité</td><td>Ne peut effectuer ni action ni réaction.</td></tr>
+            <tr><td>Invisible</td><td>Avantage à l'attaque ; désavantage pour les attaquants.</td></tr>
+            <tr><td>Paralysé</td><td>Incapable d'agir ni de bouger ; coups critiques au corps-à-corps ; rate FOR/DEX.</td></tr>
+            <tr><td>Pétrifié</td><td>Transformé en pierre, incapable d'agir ; résistance à tous les dégâts, immunisé poison/maladie.</td></tr>
+            <tr><td>Empoisonné</td><td>Désavantage aux jets d'attaque et de caractéristique.</td></tr>
+            <tr><td>À terre</td><td>Ne peut que ramper ; désavantage à l'attaque ; avantage au corps-à-corps contre vous.</td></tr>
+            <tr><td>Entravé</td><td>Vitesse 0 ; désavantage à l'attaque et DEX ; avantage contre vous.</td></tr>
+            <tr><td>Étourdi</td><td>Incapable d'agir ; rate FOR/DEX ; avantage contre vous.</td></tr>
+            <tr><td>Inconscient</td><td>Incapable d'agir, lâche ce qu'il tient, tombe à terre ; critiques au corps-à-corps.</td></tr></table></div>
+      </div>
+
+      <div class="rules-panel" id="rules-equip">
+        <div class="rule-block"><h4>Armes</h4>
+          <table class="rt"><tr><th>Arme</th><th>Dégâts</th><th>Stat</th><th>Portée</th></tr>
+            <tr><td>Dague</td><td>1d4 perçant</td><td>DEX/FOR</td><td>mêlée / 6 m</td></tr>
+            <tr><td>Épée courte</td><td>1d6 perçant</td><td>DEX</td><td>mêlée</td></tr>
+            <tr><td>Épée longue</td><td>1d8 tranchant</td><td>FOR</td><td>mêlée</td></tr>
+            <tr><td>Épée à 2 mains</td><td>2d6 tranchant</td><td>FOR</td><td>mêlée</td></tr>
+            <tr><td>Hache d'arme</td><td>1d8 tranchant</td><td>FOR</td><td>mêlée</td></tr>
+            <tr><td>Hache à 2 mains</td><td>1d12 tranchant</td><td>FOR</td><td>mêlée</td></tr>
+            <tr><td>Masse</td><td>1d6 contondant</td><td>FOR</td><td>mêlée</td></tr>
+            <tr><td>Lance</td><td>1d6 perçant</td><td>FOR</td><td>mêlée / 6 m</td></tr>
+            <tr><td>Arc court</td><td>1d6 perçant</td><td>DEX</td><td>24 m / 96 m</td></tr>
+            <tr><td>Arc long</td><td>1d8 perçant</td><td>DEX</td><td>45 m / 180 m</td></tr>
+            <tr><td>Arbalète légère</td><td>1d8 perçant</td><td>DEX</td><td>24 m / 96 m</td></tr>
+            <tr><td>Bâton</td><td>1d6 contondant</td><td>FOR/DEX</td><td>mêlée</td></tr></table></div>
+        <div class="rule-block"><h4>Monnaies</h4><p>1 pp (platine) = 10 po (or) = 100 pa (argent) = 1000 pc (cuivre).</p></div>
+        <div class="rule-block"><h4>Charge</h4><p>Sans pénalité jusqu'à FOR × 7,5 kg ; jusqu'à FOR × 15 kg votre vitesse tombe à 3 m ; maximum FOR × 22,5 kg.</p></div>
+      </div>
+
+      <div class="rules-panel" id="rules-mj"></div>
+    </div>
+
+    <button class="btn-sm wide" onclick="closeModal('modal-rules')">Fermer</button>
+  </div>
+</div>
+
+<script src="js/icones.js"></script>
+<script src="js/data.js"></script>
+<script src="js/db.js"></script>
+<script src="js/map.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

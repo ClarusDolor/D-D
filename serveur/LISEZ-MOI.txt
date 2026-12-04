@@ -1,0 +1,40 @@
+﻿CACHER LA CLÉ GITHUB
+====================
+
+Le site parle à ce petit serveur, et le serveur parle à GitHub. La clé reste dans
+le serveur : les visiteurs ne la voient plus. C'est gratuit et prend 10 minutes.
+
+1. Créer une nouvelle clé GitHub
+   github.com > Settings > Developer settings > Personal access tokens
+   > Tokens (classic) > Generate new token. Cochez seulement « gist ».
+   Gardez la page ouverte : la clé ne s'affiche qu'une fois.
+
+2. Créer le serveur
+   Créez un compte sur cloudflare.com, puis Workers & Pages > Create > Worker.
+   Cliquez sur Deploy, puis Edit code. Remplacez tout par le contenu de worker.js
+   et cliquez encore sur Deploy.
+
+3. Le régler (Settings > Variables and Secrets du Worker)
+   JETON     la nouvelle clé, avec le type « Secret »
+   GIST_ID   la valeur de GIST_ID dans js\db.js
+   SITE      l'adresse de votre site, sans le chemin : https://pseudo.github.io
+
+4. Brancher le site (js\db.js, tout en haut)
+   const SERVEUR = 'https://nom-du-worker.pseudo.workers.dev';
+   const p1 = "";   const p2 = "";   const p3 = "";
+   Dans json-main\json-main\index.html, remplacez aussi la ligne « let token = … » par :
+   let token = '';      (la page demandera la clé quand vous vous en servirez)
+   Mettez le site en ligne et vérifiez que vous pouvez vous connecter.
+
+5. Supprimer l'ancienne clé
+   Sur la page GitHub de l'étape 1 : Delete. Tant que ce n'est pas fait,
+   l'ancienne clé fonctionne toujours.
+
+Le site doit être en ligne : le serveur refuse un fichier ouvert depuis l'ordinateur.
+
+Si la base contient beaucoup de photos (plus de 1 Mo), la formule gratuite peut
+refuser des sauvegardes (erreur 1102). Il faut alors la formule payante.
+
+Ce que cela ne règle pas : le serveur vérifie d'où vient la demande, pas qui la fait.
+Une personne qui s'y connaît peut encore lire la base ou y écrire. Elle ne peut plus
+voler la clé, toucher à vos autres gists, ni effacer la moitié des comptes d'un coup.
