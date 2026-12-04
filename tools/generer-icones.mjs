@@ -16,7 +16,7 @@ import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CELL = 160;
+const CELL = 192;
 
 /* ---------- Outils de dessin ---------- */
 const INK = '#1c1109';
@@ -326,18 +326,19 @@ if (unused.length) console.log('Dessins non utilisés : ' + unused.join(', '));
 /* Matières : la couleur d'une forme décide de sa texture (métal brossé, bois veiné, cuir, pierre, peau, tissu).
    freq : taille du motif ; relief : force du motif ; taches : variation de couleur ; eclat / pointe : reflet. */
 const MAT = {
-  metal: { freq: '.014 .5', oct: 3, relief: .012, taches: .36, eclat: 1.1, pointe: 26, clair: 1.12 },
-  or: { freq: '.10', oct: 4, relief: .016, taches: .32, eclat: 1.2, pointe: 20, clair: 1.1 },
-  bois: { freq: '.20 .022', oct: 4, relief: .045, taches: .8, eclat: .25, pointe: 10, clair: 1.16 },
-  cuir: { freq: '.30', oct: 3, relief: .022, taches: .5, eclat: .36, pointe: 12, clair: 1.16 },
-  pierre: { freq: '.085', oct: 5, relief: .11, taches: .6, eclat: .12, pointe: 8, clair: 1.12 },
-  peau: { freq: '.16', oct: 3, relief: .007, taches: .20, eclat: .28, pointe: 11, clair: 1.08 },
-  poil: { freq: '.34 .035', oct: 3, relief: .05, taches: .6, eclat: .34, pointe: 12, clair: 1.16 },
-  os: { freq: '.07 .12', oct: 4, relief: .022, taches: .4, eclat: .3, pointe: 14, clair: 1.0 },
-  ecaille: { freq: '.26', oct: 2, relief: .065, taches: .5, eclat: .55, pointe: 16, clair: 1.16 },
-  tissu: { freq: '.55', oct: 2, relief: .009, taches: .34, eclat: .18, pointe: 9, clair: 1.14 },
-  peint: { freq: '.07', oct: 4, relief: .005, taches: .34, eclat: .6, pointe: 18, clair: 1.12 }
+  metal: { freq: '.02 .35', oct: 3, relief: .002, taches: .16, eclat: 1.3, pointe: 34, clair: .84, reflet: '.04 .16 .42 .34 .62 .98 .86 1' },
+  or: { freq: '.05', oct: 3, relief: .002, taches: .16, eclat: 1.3, pointe: 30, clair: .84, reflet: '.08 .2 .46 .42 .7 1 .9 1' },
+  bois: { freq: '.26 .018', oct: 5, relief: .018, taches: .75, eclat: .25, pointe: 12, clair: 1.12 },
+  cuir: { freq: '.42', oct: 3, relief: .010, taches: .4, eclat: .4, pointe: 14, clair: 1.12 },
+  pierre: { freq: '.11', oct: 5, relief: .05, taches: .55, eclat: .10, pointe: 8, clair: 1.1 },
+  peau: { freq: '.09', oct: 3, relief: .0015, taches: .16, eclat: .24, pointe: 14, clair: 1.04 },
+  poil: { freq: '.5 .03', oct: 4, relief: .014, taches: .62, eclat: .3, pointe: 14, clair: 1.12 },
+  os: { freq: '.06 .10', oct: 4, relief: .004, taches: .34, eclat: .3, pointe: 18, clair: .98 },
+  ecaille: { freq: '.24', oct: 2, relief: .038, taches: .45, eclat: .6, pointe: 20, clair: 1.12 },
+  tissu: { freq: '.5', oct: 2, relief: .004, taches: .28, eclat: .12, pointe: 9, clair: 1.1 },
+  peint: { freq: '.05', oct: 3, relief: .0008, taches: .18, eclat: .7, pointe: 30, clair: 1.06 }
 };
+const LISSE = { metal: 1.1, or: 1.1, peint: 1.5, peau: 1.1, os: .8, tissu: .5 };   // adoucit la lumière : pas de marches sur les surfaces lisses
 const rgb = (h) => { h = h.slice(1); if (h.length < 6) h = [...h].map((c) => c + c).join(''); return [0, 2, 4].map((i) => parseInt(h.substr(i, 2), 16) / 255); };
 const encre = (h) => '#' + rgb(h).map((v) => Math.round((v * .24 + .015) * 255).toString(16).padStart(2, '0')).join('');   // contour : la couleur, assombrie
 function matiere(h) {
@@ -359,26 +360,24 @@ const STYLE = `<style>path.v,ellipse.v{stroke-width:1.9;stroke-linejoin:round}</
  <feGaussianBlur in="SourceAlpha" stdDeviation="1.3" result="b1"/><feGaussianBlur in="SourceAlpha" stdDeviation="6.5" result="b2"/>
  <feComposite in="b1" in2="b2" operator="arithmetic" k2=".26" k3=".6" result="h0"/>
  <feTurbulence type="fractalNoise" baseFrequency="${m.freq}" numOctaves="${m.oct}" seed="${i + 3}" result="n"/><feColorMatrix in="n" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2 0 0 0 -.5" result="na"/>
- <feComposite in="h0" in2="na" operator="arithmetic" k2="1" k3="${m.relief}" result="h"/>
- <feDiffuseLighting in="h" surfaceScale="30" diffuseConstant="${m.clair * 1.22}" lighting-color="#fff3dc" result="d"><feDistantLight azimuth="235" elevation="52"/></feDiffuseLighting>
+ <feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="1" seed="9"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  2 0 0 0 -.5" result="gr"/><feComposite in="h0" in2="gr" operator="arithmetic" k2="1" k3="${LISSE[id] ? .009 : 0}" result="hg"/>
+ <feComposite in="hg" in2="na" operator="arithmetic" k2="1" k3="${m.relief}" result="h"/>
+ <feDiffuseLighting in="h" surfaceScale="30" diffuseConstant="${m.clair * 1.22}" lighting-color="#fff3dc" result="d"><feDistantLight azimuth="235" elevation="52"/></feDiffuseLighting>${LISSE[id] ? `<feGaussianBlur in="d" stdDeviation="${LISSE[id]}" result="d"/>` : ''}${m.reflet ? `<feComponentTransfer in="d" result="d">${'RGB'.replace(/./g, (c) => `<feFunc${c} type="table" tableValues="${m.reflet}"/>`)}</feComponentTransfer>` : ''}
  <feColorMatrix in="n" values="2 0 0 0 -.5  2 0 0 0 -.5  2 0 0 0 -.5  0 0 0 0 1" result="ng"/>
  <feComposite in="SourceGraphic" in2="ng" operator="arithmetic" k1="${m.taches}" k2="${1.04 - m.taches / 2}" result="a"/>
  <feComposite in="a" in2="d" operator="arithmetic" k1="1" k2=".13" result="c"/>
- <feSpecularLighting in="h" surfaceScale="24" specularConstant="${m.eclat}" specularExponent="${m.pointe}" lighting-color="#fff6e0" result="s"><feDistantLight azimuth="235" elevation="44"/></feSpecularLighting>
- <feSpecularLighting in="h0" surfaceScale="26" specularConstant=".42" specularExponent="9" lighting-color="#6f8fd8" result="s2"><feDistantLight azimuth="50" elevation="16"/></feSpecularLighting>
- <feComposite in="c" in2="s" operator="arithmetic" k2="1" k3=".6" result="t"/><feComposite in="t" in2="s2" operator="arithmetic" k2="1" k3=".5" result="u"/><feComposite in="u" in2="SourceAlpha" operator="in"/></filter>`).join('') + `
-<filter id="p" ${ZONE}>
- <feTurbulence type="fractalNoise" baseFrequency=".06" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.1" xChannelSelector="R" yChannelSelector="G" result="w"/>
- <feMorphology in="w" operator="dilate" radius=".7" result="o"/><feColorMatrix in="o" values="0 0 0 0 .95  0 0 0 0 .82  0 0 0 0 .55  0 0 0 .6 0" result="halo"/>
- <feMerge><feMergeNode in="halo"/><feMergeNode in="w"/></feMerge></filter></defs>`;
-const svgs = ICONES.map((n) => `<svg xmlns="http://www.w3.org/2000/svg" width="${CELL * 2}" height="${CELL * 2}" viewBox="-8 -8 116 116">${STYLE}<g filter="url(#p)">${habille(G[n])}</g></svg>`);
+ <feSpecularLighting in="h" surfaceScale="24" specularConstant="${m.eclat}" specularExponent="${m.pointe}" lighting-color="#fff6e0" result="s"><feDistantLight azimuth="235" elevation="44"/></feSpecularLighting>${LISSE[id] ? `<feGaussianBlur in="s" stdDeviation="${LISSE[id]}" result="s"/>` : ''}
+ <feSpecularLighting in="h0" surfaceScale="26" specularConstant=".42" specularExponent="9" lighting-color="#6f8fd8" result="s2"><feDistantLight azimuth="50" elevation="16"/></feSpecularLighting><feGaussianBlur in="s2" stdDeviation="1" result="s2"/>
+ <feComposite in="c" in2="s" operator="arithmetic" k2="1" k3=".6" result="t"/><feComposite in="t" in2="s2" operator="arithmetic" k2="1" k3=".5" result="u"/><feComposite in="u" in2="SourceAlpha" operator="in" result="v"/>
+ <feGaussianBlur in="SourceAlpha" stdDeviation="1.7"/><feOffset dx="1" dy="1.9"/><feColorMatrix values="0 0 0 0 .05  0 0 0 0 .025  0 0 0 0 .02  0 0 0 .62 0" result="om"/><feMerge><feMergeNode in="om"/><feMergeNode in="v"/></feMerge></filter>`).join('') + '</defs>';
+const svgs = ICONES.map((n) => `<svg xmlns="http://www.w3.org/2000/svg" width="${CELL * 2}" height="${CELL * 2}" viewBox="-8 -8 116 116">${STYLE}<g>${habille(G[n])}</g></svg>`);
 const rows = Math.ceil(ICONES.length / ICO_COLS);
 const html = `<!DOCTYPE html><meta charset="utf-8"><body><pre id="o"></pre><div id="B"></div><script>
 const S=${JSON.stringify(svgs).replace(/<\//g, '<\\/')},N=${ICO_COLS},W=${CELL},c=document.createElement('canvas');c.width=N*W;c.height=${rows}*W;const x=c.getContext('2d');x.imageSmoothingQuality='high';
 (async()=>{for(let i=0;i<S.length;i++){const m=new Image();B.innerHTML=S[i];const b=B.querySelector('svg>g').getBBox(),k=Math.max(b.width,b.height,84)+14,vb=[b.x+b.width/2-k/2,b.y+b.height/2-k/2,k,k].join(' ');m.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(S[i].replace('-8 -8 116 116',vb));try{await m.decode()}catch(e){document.getElementById('o').textContent='ERREUR '+i;return}
  // recadrage sur les pixels visibles
  const R=W*2,t=document.createElement('canvas');t.width=t.height=R;const y=t.getContext('2d',{willReadFrequently:true});y.drawImage(m,0,0,R,R);
- const d=y.getImageData(0,0,R,R).data;let l=R,u=R,r=0,q=0;for(let p=0;p<R*R;p++)if(d[p*4+3]>40){const a=p%R,e=p/R|0;if(a<l)l=a;if(a>r)r=a;if(e<u)u=e;if(e>q)q=e}
+ const d=y.getImageData(0,0,R,R).data;let l=R,u=R,r=0,q=0;for(let p=0;p<R*R;p++)if(d[p*4+3]>170){const a=p%R,e=p/R|0;if(a<l)l=a;if(a>r)r=a;if(e<u)u=e;if(e>q)q=e}
  const z=Math.max(r-l,q-u)+1,f=(W-8)/z,w=(r-l+1)*f,h=(q-u+1)*f;x.drawImage(t,l,u,r-l+1,q-u+1,(i%N)*W+(W-w)/2,Math.floor(i/N)*W+(W-h)/2,w,h)}
 
 document.getElementById('o').textContent=c.toDataURL('image/webp',.82)})();</script>`;

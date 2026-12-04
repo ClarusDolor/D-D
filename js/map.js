@@ -42,7 +42,8 @@ const TILE_TEX = {
   lava: ['tex-lave', '#a33a0c'], snow: ['tex-neige', '#cfd6df'], sand: ['tex-sable', '#b99a63'], wood: ['tex-bois', '#7d5a38']
 };
 /** Objets de décor : position de leur image dans sprites.png. */
-const PROPS = { table: 7, chest: 8, chestopen: 9, barrel: 10, column: 11, statue: 12, stairs: 13, fire: 14, crate: 15 };
+const PROPS = { table: 7, chest: 8, chestopen: 9, barrel: 10, column: 11, statue: 12, stairs: 13, fire: 14, crate: 15, bed: 16, chair: 17, shelf: 18, rug: 19, bench: 20, tomb: 21, bones: 22, log: 23, tent: 24 };
+const WALK_ON = ['stairs', 'fire', 'bed', 'chair', 'rug', 'bones'];      // objets sur lesquels on peut marcher
 const TEX_CELL = 192;                       // pixels par case dans une texture
 const SPRITE = 256;                         // côté d'un objet dans sprites.png (3 arbres, 3 rochers, 1 porte)
 
@@ -138,7 +139,7 @@ function tilesSignature() {
   let h = G.tiles.length | 0;
   for (const t of G.tiles) {
     const th = _typeHash[t.type] || (_typeHash[t.type] = String(t.type).split('').reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) | 0, 7));
-    h = (Math.imul(h, 31) + Math.imul(t.gx, 73856093) + Math.imul(t.gy, 19349663) + th) | 0;
+    h = (Math.imul(h, 31) + Math.imul(t.gx, 73856093) + Math.imul(t.gy, 19349663) + th + (t.r || 0) * 7919) | 0;
   }
   return h;
 }
@@ -164,6 +165,8 @@ function renderNow() {
   toWorld(ctx);
   drawWaterShimmer(ctx, cs);
   drawLights(ctx, cs);
+  // le MJ voit quels coffres il a préparés
+  if (G.isMJ) G.tiles.forEach((t) => { if (t.c && t.type === 'chest') drawIcon(ctx, t.c.mimic ? '🧰' : '🎁', (t.gx + 0.78) * cs, (t.gy + 0.22) * cs, cs * 0.42, () => renderAll()); });
   if (G.fog && !G.isMJ) drawFog(ctx, cs);
   drawMoveZone(ctx, cs);
   drawRangeZone(ctx, cs);
@@ -239,10 +242,11 @@ function drawTiles(ctx, cs) {
   walls.forEach((t) => drawWallShadow(ctx, t, cs, at));
   walls.forEach((t) => drawWallEdges(ctx, t, cs, solid));
   seen.forEach((t) => {
-    if (t.type === 'door') drawSprite(ctx, 6, t, cs, 1.12, solid(t.gx, t.gy - 1) || solid(t.gx, t.gy + 1));
-    if (t.type === 'dooropen') drawOpenDoor(ctx, t, cs, solid(t.gx, t.gy - 1) || solid(t.gx, t.gy + 1));
-    if (PROPS[t.type]) drawSprite(ctx, PROPS[t.type], t, cs, 1.02);
-    if (t.type === 'rock') drawSprite(ctx, 3 + cellRand(t.gx, t.gy, 3), t, cs, 1.15);
+    const upright = (solid(t.gx, t.gy - 1) || solid(t.gx, t.gy + 1)) !== !!((t.r || 0) & 1);      // une porte suit son mur, sauf si le MJ la tourne
+    if (t.type === 'door') drawSprite(ctx, 6, t, cs, 1.12, upright);
+    if (t.type === 'dooropen') drawOpenDoor(ctx, t, cs, upright);
+    if (PROPS[t.type]) drawSprite(ctx, PROPS[t.type], t, cs, t.type === 'tent' ? 1.6 : 1.02, t.r);
+    if (t.type === 'rock') drawSprite(ctx, 3 + cellRand(t.gx, t.gy, 3), t, cs, 1.15, t.r);
   });
   seen.forEach((t) => { if (t.type === 'forest') drawSprite(ctx, cellRand(t.gx, t.gy, 3), t, cs, 1.45); });   // en dernier : les feuillages débordent
 }
@@ -395,19 +399,19 @@ function drawOpenDoor(ctx, t, cs, turned) {
   ctx.restore();
 }
 
-/** Objet détouré (arbre, rocher, porte) centré sur sa case, avec son ombre au sol. */
+/** Objet détouré (arbre, rocher, porte) centré sur sa case, avec son ombre au sol. `turned` : quarts de tour (true = 1). */
 function drawSprite(ctx, index, t, cs, scale, turned) {
   const img = mapImg('sprites.png'), s = cs * scale, cx = t.gx * cs + cs / 2, cy = t.gy * cs + cs / 2;
   ctx.save();
   ctx.translate(cx, cy);
-  if (index !== 6 && index !== 13) {                      // ni la porte ni l'escalier
+  if (index !== 6 && index !== 13 && index !== 19) {      // ni la porte, ni l'escalier, ni le tapis
     const r = s * 0.46, g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
     g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.translate(s * 0.07, s * 0.08);
     ctx.fillStyle = g; ctx.fillRect(-r, -r, 2 * r, 2 * r);
     ctx.translate(-s * 0.07, -s * 0.08);
   }
-  if (turned) ctx.rotate(Math.PI / 2);
+  if (turned) ctx.rotate(turned * Math.PI / 2);
   if (img) ctx.drawImage(img, index * SPRITE, 0, SPRITE, SPRITE, -s / 2, -s / 2, s, s);
   else { ctx.fillStyle = index < 3 ? '#2f5a1e' : index < 6 ? '#77706a' : '#8a5a2c'; ctx.beginPath(); ctx.arc(0, 0, s * 0.35, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
@@ -685,7 +689,7 @@ let _fog = { key: '' };
 const cellsOf = (test) => new Set(G.tiles.filter((t) => test(t.type)).map((t) => t.gy * WORLD.w + t.gx));
 const sightWalls = () => cellsOf((k) => FOG_WALLS.includes(k));
 /** Cases où un joueur ne peut pas s'arrêter : murs, meubles et lave. */
-const solidCells = () => cellsOf((k) => FOG_WALLS.includes(k) || k === 'lava' || (PROPS[k] && k !== 'stairs' && k !== 'fire'));
+const solidCells = () => cellsOf((k) => FOG_WALLS.includes(k) || k === 'lava' || (PROPS[k] && !WALK_ON.includes(k)));
 
 /** Un mur ou une porte fermée sépare-t-il ces deux cases ? */
 function sightBlocked(a, b, walls = sightWalls()) {

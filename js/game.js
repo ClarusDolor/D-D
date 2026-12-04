@@ -211,14 +211,35 @@ function placePlayerToken(ch) {
   joinFight(tok);
 }
 
-/** Case libre la plus proche de (x0, y0) : ni jeton, ni mur, ni meuble. */
-function freeCell(x0, y0) {
+/** Case libre la plus proche de (x0, y0) : ni jeton, ni mur, ni meuble. À distance égale, la plus proche de `from`. */
+function freeCell(x0, y0, from) {
   const no = solidCells();
   G.tokens.forEach((t) => no.add(t.gridY * WORLD.w + t.gridX));
-  for (let r = 0; r < WORLD.w; r++) for (let y = y0 - r; y <= y0 + r; y++) for (let x = x0 - r; x <= x0 + r; x++) {
-    if (Math.max(Math.abs(x - x0), Math.abs(y - y0)) === r && inWorld(x, y) && !no.has(y * WORLD.w + x)) return [x, y];
+  for (let r = 0; r < WORLD.w; r++) {
+    const ring = [];
+    for (let y = y0 - r; y <= y0 + r; y++) for (let x = x0 - r; x <= x0 + r; x++) {
+      if (Math.max(Math.abs(x - x0), Math.abs(y - y0)) === r && inWorld(x, y) && !no.has(y * WORLD.w + x)) ring.push([x, y]);
+    }
+    const far = ([x, y]) => Math.hypot(x - from.gridX, y - from.gridY);
+    if (ring.length) return from ? ring.reduce((a, b) => (far(b) < far(a) ? b : a)) : ring[0];
   }
   return [x0, y0];
+}
+
+/** Gardes du corps engagés par ce héros. */
+const guardsOf = (id) => G.tokens.filter((t) => t.guard === id && t.hp > 0);
+
+/** Les gardes du corps rejoignent le héros qui vient de bouger. */
+function callGuards(t) {
+  guardsOf(t.id).forEach((g) => { if (tokDist(g, t) !== 1) [g.gridX, g.gridY] = freeCell(t.gridX, t.gridY, g); });
+}
+
+function hireGuard(ch, t) {
+  const [x, y] = freeCell(t.gridX, t.gridY), g = GUARD;
+  G.tokens.push({
+    id: 'g' + Date.now() + Math.random(), guard: ch.id, owner: ch.owner, name: `Garde de ${ch.name}`, avatar: g.avatar, isImg: false, color: ch.color,
+    type: 'player', maxHP: g.hp, hp: g.hp, ac: g.ac, dex: g.dex, atk: g.atk, dmgNd: g.dice, dmgDd: g.faces, attackRange: g.range, gridX: x, gridY: y
+  });
 }
 
 /** Retire des jetons. Si c'était leur tour, le combat continue ; sans ennemi debout, il se termine. */
@@ -680,17 +701,131 @@ function toggleDark() {
   commit();
 }
 
-/** Porte ou coffre posé sur une case. */
-const usable = (gx, gy) => G.tiles.find((t) => t.gx === gx && t.gy === gy && /^(door|chest)/.test(t.type));
+/** Porte, coffre ou tente posé sur une case. */
+const usable = (gx, gy) => G.tiles.find((t) => t.gx === gx && t.gy === gy && /^(door|chest|tent)/.test(t.type));
 
-/** Ouvre ou ferme une porte. Un coffre donne son butin au héros qui l'ouvre (`ch`) ; le MJ peut le refermer pour le remplir. */
+/** Retire un objet de décor : le sol voisin reprend sa place. */
+function clearProp(d) {
+  const type = groundOf(d, (x, y) => (G.tiles.find((t) => t.gx === x && t.gy === y) || {}).type), i = G.tiles.indexOf(d);
+  G.tiles.splice(i, 1, ...(type ? [{ gx: d.gx, gy: d.gy, type }] : []));
+}
+
+/* ---- Coffre préparé par le MJ : `c` = { mimic } ou { gold, items }. Sans `c`, le butin est tiré au hasard. ---- */
+
+let _cell = [0, 0];                                          // case ouverte dans la fenêtre
+const cellTile = () => usable(_cell[0], _cell[1]);
+
+function renderChest() {
+  const d = cellTile(), c = d && d.c, mode = !c ? 'rand' : c.mimic ? 'mimic' : 'items';
+  if (!d || !/^chest/.test(d.type)) return closeModal('modal-cell');
+  const btn = (k, txt) => `<button class="btn-sm${mode === k ? ' on' : ''}" aria-pressed="${mode === k}" onclick="chestMode('${k}')">${txt}</button>`;
+  document.querySelector('#modal-cell h3').textContent = '🎁 Contenu du coffre';
+  qs('cell-box').innerHTML = `<div class="chest-modes">${btn('rand', '🎲 Au hasard')}${btn('items', '🎁 Objets choisis')}${btn('mimic', '🧰 Mimique')}</div>
+    ${mode === 'rand' ? '<p class="hint">De l\'or et un objet de boutique, tirés au hasard.</p>' : mode === 'mimic' ? '<p class="hint">Le héros qui ouvre ce coffre réveille une mimique.</p>' : `
+      <div class="give-row"><label for="chest-gold">Or</label><input class="inp sm" id="chest-gold" type="number" min="0" value="${c.gold}" onchange="chestEdit((c) => { c.gold = Math.max(0, Math.floor(+this.value) || 0); })"></div>
+      ${c.items.map((n, i) => `<div class="inv-item"><span>${ico(itemIcon(n))} ${esc(n)}</span><button class="btn-sm danger" aria-label="Retirer" onclick="chestEdit((c) => c.items.splice(${i}, 1))">✕</button></div>`).join('')}
+      <div class="give-row"><input class="inp sm chest-new" id="chest-new" list="chest-list" maxlength="60" placeholder="Objet de boutique, ou inventé" onkeydown="if (event.key === 'Enter') chestAdd()"><button class="btn-sm" onclick="chestAdd()">Ajouter</button></div>
+      <datalist id="chest-list">${Object.values(SHOPS).slice(1).flatMap((s) => s.items).map((it) => `<option value="${esc(it.name)}">`).join('')}</datalist>`}
+    <button class="btn-main" onclick="chestToggle()">${d.type === 'chest' ? 'Ouvrir le coffre' : 'Refermer le coffre'}</button>`;
+}
+
+function chestMode(k) {
+  const d = cellTile();
+  if (!d || !G.isMJ) return;
+  if (k === 'rand') delete d.c; else d.c = k === 'mimic' ? { mimic: true } : { gold: 0, items: [], ...(d.c && d.c.items ? d.c : {}) };
+  d.type = 'chest';                                          // le remplir le referme
+  commit(); renderChest();
+}
+
+function chestEdit(fn) {
+  const d = cellTile();
+  if (!d || !d.c || !d.c.items || !G.isMJ) return renderChest();
+  fn(d.c);
+  d.type = 'chest';
+  commit(); renderChest();
+}
+
+function chestAdd() {
+  const name = qs('chest-new').value.trim();
+  if (!name) return;
+  chestEdit((c) => c.items.push(name));
+  qs('chest-new').focus();
+}
+
+function chestToggle() {
+  const d = cellTile();
+  if (!d || !G.isMJ) return;
+  d.type = d.type === 'chest' ? 'chestopen' : 'chest';
+  log(`🎁 Le MJ ${d.type === 'chest' ? 'ferme' : 'ouvre'} un coffre.`, 'sy');
+  closeModal('modal-cell'); commit();
+}
+
+/* ---- Tente ---- */
+
+/** Plante une tente à côté du héros, sur une case vide. */
+function plantTent(t) {
+  const solid = solidCells();
+  for (let r = 1; r <= 2; r++) for (let y = t.gridY - r; y <= t.gridY + r; y++) for (let x = t.gridX - r; x <= t.gridX + r; x++) {
+    const i = G.tiles.findIndex((k) => k.gx === x && k.gy === y);
+    if (!inWorld(x, y) || solid.has(y * WORLD.w + x) || G.tokens.some((k) => k.gridX === x && k.gridY === y) || (i >= 0 && !/^(floor|road|snow|sand|wood)$/.test(G.tiles[i].type)) || sightBlocked(t, { gridX: x, gridY: y })) continue;
+    G.tiles.splice(i < 0 ? G.tiles.length : i, 1, { gx: x, gy: y, type: 'tent' });
+    return true;
+  }
+  return false;
+}
+
+/** Fenêtre de la tente : dormir ou replier. Le MJ agit pour le personnage affiché à droite. */
+function openTent() {
+  const ch = G.myChar || viewedChar();
+  document.querySelector('#modal-cell h3').innerHTML = ico('tente') + ' Tente';
+  qs('cell-box').innerHTML = `<p class="hint">Dormir rend les PV, la mana et les capacités, à vous et à un compagnon proche de la tente.</p>
+    ${ch ? `<button class="btn-main" onclick="tentSleep()">🌙 Dormir (1 ration)</button>` : ''}<button class="btn-main" onclick="tentFold()">${ico('sac')} Replier la tente</button>`;
+  openModal('modal-cell');
+}
+
+function tentSleep() {
+  const d = cellTile(), ch = G.myChar || viewedChar(), t = ch && tokById(ch.id);
+  if (!d || !t) return closeModal('modal-cell');
+  if (G.initOrd.length) return notif('⚠ Pas pendant un combat.');
+  if ((t.ds || [])[1] >= 3) return notif('☠ Ce personnage est mort.');
+  const food = (ch.inventory || []).indexOf('Rations (1 jour)');
+  if (food < 0) return notif('⚠ Il faut une ration pour camper.');
+  const pal = Object.values(G.chars).find((c) => c !== ch && tokById(c.id) && tokDist(tokById(c.id), { gridX: d.gx, gridY: d.gy }) <= 2 && !((tokById(c.id).ds || [])[1] >= 3));
+  ch.inventory.splice(food, 1);
+  [ch, pal].filter(Boolean).forEach(restChar);
+  log(`🌙 ${ch.name}${pal ? ` et ${pal.name} dorment` : ' dort'} sous la tente.`, 'hl');
+  closeModal('modal-cell'); nightFall();
+  persist(); showChar(); renderGoldTab();
+}
+
+function tentFold() {
+  const d = cellTile(), ch = G.myChar || viewedChar();
+  closeModal('modal-cell');
+  if (!d) return;
+  clearProp(d);
+  if (ch) ch.inventory = [...(ch.inventory || []), 'Tente (2 pers.)'];
+  log(`🏕 ${ch ? ch.name : 'Le MJ'} replie la tente.`, 'sy');
+  persist(); renderGoldTab();
+}
+
+/** Ouvre ou ferme une porte. Un coffre donne son contenu au héros qui l'ouvre (`ch`) ; le MJ, lui, choisit ce qu'il contient. */
 function useCell(gx, gy, who, ch) {
   const d = usable(gx, gy);
   if (!d || (ch && d.type === 'chestopen')) return;
+  _cell = [gx, gy];
+  if (d.type === 'tent') return openTent();
+  if (/^chest/.test(d.type) && !ch) { renderChest(); return openModal('modal-cell'); }
   const chest = /^chest/.test(d.type), closed = d.type === 'door' || d.type === 'chest';
   d.type = chest ? (closed ? 'chestopen' : 'chest') : closed ? 'dooropen' : 'door';
   log(`${chest ? '🎁' : '🚪'} ${who} ${closed ? 'ouvre' : 'ferme'} ${chest ? 'un coffre' : 'une porte'}.`, 'sy');
-  if (chest && ch) return loot(ch);
+  const inside = d.c;
+  if (chest) delete d.c;
+  if (inside && inside.mimic) {
+    clearProp(d);
+    log(`👹 Le coffre était une mimique !`, 'atk'); notif('👹 Le coffre était une mimique !', 5000);
+    return spawn(MONSTERS_PRESET.find((m) => m.name === 'Mimique'), [gx, gy]);
+  }
+  if (chest) return loot(ch, inside);
   commit();
 }
 
@@ -700,7 +835,8 @@ function useCell(gx, gy, who, ch) {
 function moveSpeed(ch) {
   if (!ch) return 6;
   const base = /^(Nain|Halfelin|Gnome)/.test(ch.race) ? 5 : ch.race === 'Elfe des Bois' ? 7 : 6;
-  return base + ((ch.cls === 'Moine' && ch.level >= 2) || (ch.cls === 'Barbare' && ch.level >= 5) ? 2 : 0);
+  const horse = ch.mount && (ch.inventory || []).includes('Cheval de selle') ? 4 : 0;
+  return base + horse + ((ch.cls === 'Moine' && ch.level >= 2) || (ch.cls === 'Barbare' && ch.level >= 5) ? 2 : 0);
 }
 const moveLeft = (t) => Math.max(0, moveSpeed(G.chars[t.id]) - (+G.hasActed['mv_' + t.id] || 0));
 
@@ -900,8 +1036,19 @@ function tokenAt(gx, gy) {
   return here.find((t) => t.hp > 0) || here[0] || null;
 }
 
+/** Objets que le MJ peut tourner d'un quart de tour, et dernier sens choisi pour chacun. */
+const canTurn = (type) => !!PROPS[type] || /^(door|rock)/.test(type);
+const _turn = {};
+
+function turnTile(t) {
+  t.r = ((t.r || 0) + 1) & 3;
+  _turn[t.type] = t.r;
+  if (!t.r) delete t.r;
+}
+
 function paintAt(gx, gy) {
   if (!inWorld(gx, gy)) return;
+  const first = !_lastCell;                                  // premier contact : pas un glissé
   const key = gx + ',' + gy + ',' + G.tool;
   if (key === _lastCell) return;
   _lastCell = key;
@@ -910,7 +1057,11 @@ function paintAt(gx, gy) {
     removeTokens((t) => t.gridX === gx && t.gridY === gy);
   } else {
     const t = G.tiles.find((k) => k.gx === gx && k.gy === gy);
-    if (t) t.type = G.tool; else G.tiles.push({ gx, gy, type: G.tool });
+    if (t && canTurn(t.type) && (G.tool === 'turn' || (first && t.type === G.tool))) turnTile(t);
+    else if (G.tool !== 'turn' && !(t && t.type === G.tool)) {
+      const r = canTurn(G.tool) && _turn[G.tool], tile = { gx, gy, type: G.tool, ...(r ? { r } : {}) };      // même sens que le précédent
+      if (t) G.tiles[G.tiles.indexOf(t)] = tile; else G.tiles.push(tile);
+    }
   }
   renderAll();
 }
@@ -929,7 +1080,7 @@ function onMapDown(e) {
       if (t) {
         G.dragging = true; G.dragT = t;
         if (t.boss) showBoss(t);
-        if (t.type === 'player') { G.selCh = t.id; showChar(); rpTab('char'); renderSpellsTab(); renderGoldTab(); }
+        if (G.chars[t.id]) { G.selCh = t.id; showChar(); rpTab('char'); renderSpellsTab(); renderGoldTab(); }
       } else if (usable(gx, gy)) _tap = { run: () => useCell(gx, gy, 'Le MJ') };
       refreshList(); renderAll();
     } else {
@@ -943,7 +1094,7 @@ function onMapDown(e) {
   const me = G.myChar && tokById(G.myChar.id);
   if (!t && me && me.hp > 0 && usable(gx, gy)) {
     const near = tokDist(me, { gridX: gx, gridY: gy }) <= 1;
-    _tap = { run: () => (near ? useCell(gx, gy, me.name, G.myChar) : notif('Approchez-vous pour l\'ouvrir.')) };
+    _tap = { run: () => (near ? useCell(gx, gy, me.name, G.myChar) : notif('Approchez-vous d\'abord.')) };
     return;
   }
   if (G.pTool === 'mv') {
@@ -972,7 +1123,7 @@ function onMapMove(e) {
   if (gx === t.gridX && gy === t.gridY) return;
   if (!inWorld(gx, gy)) return;
   if (!G.isMJ && (G.reach ? !G.reach.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
-  if (G.tokens.some((k) => k !== t && k.gridX === gx && k.gridY === gy)) return;
+  if (G.tokens.some((k) => k !== t && k.guard !== t.id && k.gridX === gx && k.gridY === gy)) return;
   t.gridX = gx; t.gridY = gy; _dragMoved = true;
   renderAll();
 }
@@ -991,7 +1142,7 @@ function onMapUp() {
       updTurn();
     }
     G.dragging = false; G.dragT = null; G.reach = null;
-    if (t && _dragMoved) { log(`${t.name} se déplace.`, 'mv'); commit(); }
+    if (t && _dragMoved) { callGuards(t); log(`${t.name} se déplace.`, 'mv'); commit(); }
   }
 }
 
@@ -1034,7 +1185,7 @@ function openTpop(id, x, y) {
     if (G.isMJ && bossPower(t)) html += `<button onclick="mjAim(_popId); closeTpop()" ${t.spent ? 'disabled title="En recharge"' : ''}>✨ ${esc(bossPower(t).name)}</button>`;
     html += `<button onclick="tpopWound()">🎯 Marquer blessé</button>`;
     if (G.isMJ) html += `<button onclick="tpopLight()">🔥 ${t.light ? 'Éteindre' : 'Torche'}</button>`;
-    if (G.isMJ) html += '<button class="danger" onclick="tpopDelete()">🗑 Suppr.</button>';
+    if (G.isMJ || t.guard) html += `<button class="danger" onclick="tpopDelete()">${t.guard ? '👋 Renvoyer' : '🗑 Suppr.'}</button>`;
     html += '</div>';
   } else if (t.boss) {
     html += '<div class="tp-btns"><button onclick="showBoss(tokById(_popId))">★ Fiche Boss</button></div>';
@@ -1142,7 +1293,7 @@ function tpopWound() {
 
 function tpopDelete() {
   const id = _popId;
-  removeTokens((t) => t.id === id);
+  removeTokens((t) => t.id === id || t.guard === id);
   closeTpop(); commit();
 }
 
@@ -1204,12 +1355,12 @@ function spawnTab(tab) {
 
 function spawnMon(i) { spawn(MONSTERS_PRESET[i]); }
 
-/** Invoque une créature : nom numéroté, case libre au centre de ce que le MJ regarde. */
-function spawn(m) {
+/** Invoque une créature : nom numéroté, case `at`, sinon case libre au centre de ce que le MJ regarde. */
+function spawn(m, at) {
   let name = m.name;
   for (let n = 2; G.tokens.some((t) => t.name === name); n++) name = `${m.name} ${n}`;
   const mid = (v, cam, max) => Math.max(0, Math.min(max - 1, Math.floor((v / 2 - cam) / cellSize())));
-  const [x, y] = freeCell(mid(_view.w, G.cam.x, WORLD.w), mid(_view.h, G.cam.y, WORLD.h));
+  const [x, y] = at || freeCell(mid(_view.w, G.cam.x, WORLD.w), mid(_view.h, G.cam.y, WORLD.h));
   const tok = {
     id: 'm' + Date.now() + Math.random(), name, avatar: m.avatar, isImg: !!m.isImg,
     color: m.boss ? '#5a0000' : '#8b0000', maxHP: m.hp, hp: m.hp, ac: m.ac, type: 'monster',
@@ -1310,10 +1461,15 @@ function doAtk(src, tgt) {
     name: w.name, hit: mod + (ch.profBonus || 2), dice: w.damage.dice, faces: w.damage.faces, dmg: mod + (hasCond(src, '💪') ? 3 : 0) + (hasCond(src, '💢') ? 2 : 0),
     venom: !!ch.venom, extra: sneak ? Math.ceil(ch.level / 2) : 0, luck: /^Halfelin/.test(ch.race)
   });
+  // Le garde du corps frappe la même cible, une fois par tour
+  if (!G.hasActed[src.id]) guardsOf(src.id).forEach((g) => {
+    if (tgt.hp > 0 && !condWith(g, 'lock') && tokDist(g, tgt) <= g.attackRange && !sightBlocked(g, tgt)) strike(g, tgt, { name: 'lance', hit: g.atk, dice: g.dmgNd, faces: g.dmgDd, dmg: GUARD.dmg, quiet: true });
+  });
 }
 
-/** Jet d'attaque complet : d20 + bonus contre la CA, puis dégâts appliqués à la cible. */
+/** Jet d'attaque complet : d20 + bonus contre la CA, puis dégâts appliqués à la cible. `quiet` : pas de dés à l'écran. */
 function strike(src, tgt, a) {
+  const show = a.quiet ? () => {} : showDice;
   const mode = attackMode(src, tgt), ac = tokAC(tgt), how = mode > 0 ? ' (avantage)' : mode < 0 ? ' (désavantage)' : '';
   let d20 = rollAttack(mode);
   if (d20 === 1 && a.luck) d20 = rollDie(20);                // Chanceux : le 1 est relancé
@@ -1322,15 +1478,15 @@ function strike(src, tgt, a) {
 
   if (d20 === 1) {
     log(`💥 Fumble ! ${src.name} rate`, 'atk');
-    return showDice('Fumble!', [d20], `${a.name} — échec critique`, 'fum');
+    return show('Fumble!', [d20], `${a.name} — échec critique`, 'fum', 20);
   }
   if (d20 < 20 && total < ac) {
     log(`${src.name} [${a.name}] manque ${tgt.name} (${total} vs CA${ac})${how}`, 'atk');
-    return showDice(total, [d20], `Raté : ${total} vs CA${ac}${how}`, '', 20);
+    return show(total, [d20], `Raté : ${total} vs CA${ac}${how}`, '', 20);
   }
   const k = d20 === 20 ? 2 : 1, r = rollDice(a.dice * k, a.faces), extra = rollDice((a.extra || 0) * k, 6);
   const dmg = Math.max(1, Math.floor((r.sum + extra.sum + a.dmg) / (hasCond(tgt, '💢') ? 2 : 1)));
-  showDice(dmg, [...r.parts, ...extra.parts], `${k > 1 ? 'Critique ! ' : ''}${a.name} : ${r.parts.length}d${a.faces}${extra.parts.length ? `+${extra.parts.length}d6` : ''}${formatModifier(a.dmg)}${how}`, k > 1 ? 'crit' : '', a.faces);
+  show(dmg, [...r.parts, ...extra.parts], `${k > 1 ? 'Critique ! ' : ''}${a.name} : ${r.parts.length}d${a.faces}${extra.parts.length ? `+${extra.parts.length}d6` : ''}${formatModifier(a.dmg)}${how}`, k > 1 ? 'crit' : '', [...r.parts.map(() => a.faces), ...extra.parts.map(() => 6)]);
   applyHp(tgt, -dmg, `${k > 1 ? '⚡ CRITIQUE ! ' : ''}${src.name} [${a.name}]${extra.parts.length ? ' attaque sournoise' : ''} → ${dmg} dégâts →`);
   if (a.venom) {                                             // arme enduite de poison : une seule touche
     G.chars[src.id].venom = false;
@@ -1354,8 +1510,8 @@ function awardXp(m) {
 /** Cible tombée à 0 PV : annonce, puis expérience et retrait du jeton s'il s'agit d'un monstre. */
 function defeat(tgt) {
   log(`💀 ${tgt.name} ${tgt.type === 'monster' ? 'est vaincu' : 'tombe à terre'} !`, 'atk');
-  if (tgt.type !== 'monster') return;
-  awardXp(tgt);
+  if (tgt.type !== 'monster' && !tgt.guard) return;
+  if (!tgt.guard) awardXp(tgt);
   setTimeout(() => {
     const t = tokById(tgt.id);
     if (!t || t.hp > 0) return;                              // soigné entre-temps
@@ -1437,7 +1593,7 @@ function joinFight(t) {
 
 /** Initiative de chaque jeton vivant, tri décroissant. */
 function rollInitiative() {
-  const list = G.tokens.filter((t) => t.hp > 0).map(rollInit);
+  const list = G.tokens.filter((t) => t.hp > 0 && !t.guard).map(rollInit);      // un garde agit avec son héros
   if (!list.length) return notif('Aucun combattant sur la carte.');
   list.sort((a, b) => b.roll - a.roll || (a.isMon ? 1 : 0) - (b.isMon ? 1 : 0));
   G.initOrd = list; G.turnIdx = 0; G.hasActed = {};
@@ -1524,13 +1680,18 @@ function healAll() {
   persist(); showChar();
 }
 
-/** Repos long : PV, mana et emplacements de sorts au maximum, états effacés. */
+/** Nuit complète d'un héros : PV, mana et emplacements de sorts au maximum, états effacés. Son garde du corps a fini sa journée. */
+function restChar(c) {
+  c.hp = c.maxHP; c.mp = c.maxMP; c.usedSlots = [0, 0, 0]; c.tough = false; c.used = {};
+  const t = tokById(c.id);
+  if (t) { t.hp = t.maxHP; t.cond = []; delete t.ds; }
+  guardsOf(c.id).forEach((g) => log(`👋 ${g.name} a fini sa journée et s'en va.`, 'sy'));
+  G.tokens = G.tokens.filter((k) => k.guard !== c.id);
+}
+
+/** Repos long de tout le groupe. */
 function longRest() {
-  Object.values(G.chars).forEach((c) => {
-    c.hp = c.maxHP; c.mp = c.maxMP; c.usedSlots = [0, 0, 0]; c.tough = false; c.used = {};
-    const t = tokById(c.id);
-    if (t) { t.hp = t.maxHP; t.cond = []; delete t.ds; }
-  });
+  Object.values(G.chars).forEach(restChar);
   log('🏕 Repos long : le groupe a récupéré.', 'hl');
   notif('🏕 Le groupe a récupéré.');
   persist(); showChar();
@@ -1596,7 +1757,16 @@ function giveLoot(id) {
   if (G.isMJ && G.chars[id]) loot(G.chars[id]);
 }
 
-function loot(ch) {
+/** `inside` : contenu choisi par le MJ. Sinon, butin au hasard. */
+function loot(ch, inside) {
+  if (inside) {
+    const got = [inside.gold && `${inside.gold} po`, ...inside.items].filter(Boolean).join(', ');
+    ch.gold += inside.gold;
+    ch.inventory = [...(ch.inventory || []), ...inside.items];
+    log(got ? `🎁 ${ch.name} trouve : ${got}` : '🎁 Le coffre est vide.', 'gld');
+    notif(got ? `🎁 ${ch.name} : ${got}` : 'Le coffre est vide.');
+    persist(); showChar(); return renderGoldTab();
+  }
   const items = ['adv', 'armu', 'potion', 'magic'].flatMap((k) => SHOPS[k].items).filter((it) => !/po/.test(it.price) || parseInt(it.price, 10) <= 100);
   const it = items[rollDie(items.length) - 1].name, gold = rollDice(2, 10).sum * ch.level;
   ch.gold += gold;
@@ -1789,34 +1959,41 @@ function rollD20(id) {
 
 let _diceHist = [];
 
-/** Affiche un résultat dans l'onglet Dés (« … » puis le total après 100 ms). */
+/** Fait rouler les dés dans l'onglet Dés, puis affiche le total. `faces` : un nombre, ou une valeur par dé. */
 function showDice(total, parts, sub, cls, faces) {
   const el = qs('dice-total');
   el.className = 'dice-total';
   el.textContent = '…';
-  setTimeout(() => {
-    el.textContent = total;
-    if (cls) el.classList.add(cls);
-    qs('dice-pips').innerHTML = (parts || []).map((p) => `<span class="dpip${faces && p === faces ? ' max' : ''}${p === 1 ? ' min' : ''}">${p}</span>`).join('');
-    qs('dice-sub').textContent = sub || '';
-  }, 100);
+  qs('dice-pips').innerHTML = qs('dice-sub').textContent = '';
+  const of = (i) => (Array.isArray(faces) ? faces[i] : faces);
   _diceHist.unshift({ label: String(sub || '').slice(0, 30), total });
   _diceHist = _diceHist.slice(0, 15);
-  qs('dice-hist').innerHTML = _diceHist.map((h) => `<div class="hist-item"><span>${esc(h.label)}</span><b>${esc(h.total)}</b></div>`).join('');
+  lancerDes(qs('dice-3d'), (parts || []).map((v, i) => ({ f: of(i) || 20, v })), () => {
+    el.textContent = total;
+    if (cls) el.classList.add(cls);
+    qs('dice-pips').innerHTML = (faces === 2 ? [] : parts || []).map((p, i) => `<span class="dpip${p === of(i) ? ' max' : ''}${p === 1 ? ' min' : ''}">${p}</span>`).join('');
+    qs('dice-sub').textContent = sub || '';
+    qs('dice-hist').innerHTML = _diceHist.map((h) => `<div class="hist-item"><span>${esc(h.label)}</span><b>${esc(h.total)}</b></div>`).join('');
+  });
+}
+
+/** Jet libre : le journal attend que le dé s'arrête, pour ne pas donner le résultat avant. */
+function logRoll(msg) {
+  const ses = G.ses;
+  setTimeout(() => { if (G.inGame && G.ses === ses) log(msg, 'sy', G.isMJ); }, DES_MS);       // les jets libres du MJ restent secrets
 }
 
 function quickRoll(s) {
   const r = rollDie(s), ch = viewedChar();
+  rpTab('dice');
   if (s === 2) {
     const side = r === 1 ? 'Pile' : 'Face';
-    showDice(side, [], 'Pile ou face');
-    log(`🪙 ${side} (${ch ? ch.name : '—'})`, 'sy', G.isMJ);
-    return rpTab('dice');
+    showDice(side, [r], 'Pile ou face', '', 2);
+    return logRoll(`🪙 ${side} (${ch ? ch.name : '—'})`);
   }
   const crit = s >= 20 && r === s, fum = r === 1;
   showDice(r, [r], 'D' + s, crit ? 'crit' : fum ? 'fum' : '', s);
-  log(`🎲 D${s}: ${r}${r === s ? ' ⚡ Max !' : r === 1 ? ' 💀 Min !' : ''} (${ch ? ch.name : '—'})`, 'sy', G.isMJ);          // les jets libres du MJ restent secrets
-  rpTab('dice');
+  logRoll(`🎲 D${s}: ${r}${r === s ? ' ⚡ Max !' : r === 1 ? ' 💀 Min !' : ''} (${ch ? ch.name : '—'})`);
 }
 
 let _cdMode = 'normal';
@@ -1852,7 +2029,7 @@ function customRoll() {
   const crit = n === 1 && f === 20 && parts[0] === 20, fum = n === 1 && f === 20 && parts[0] === 1;   // naturel, sans le modificateur
   showDice(total, parts, label, crit ? 'crit' : fum ? 'fum' : '', f);
   const ch = viewedChar();
-  log(`🎲 ${label} = ${total} (${ch ? ch.name : '—'})`, 'sy', G.isMJ);
+  logRoll(`🎲 ${label} = ${total} (${ch ? ch.name : '—'})`);
 }
 
 /* ---- Sorts ---- */
@@ -1908,11 +2085,11 @@ function freeSlot(ch, cost) {
   return -1;
 }
 
-/** Bouton « Lancer » : vérifie tour et mana, puis applique l'effet ou demande une cible. `scroll` : parchemin lu (pas de mana). */
-function castSpell(name, scroll) {
+/** Bouton « Lancer » : vérifie tour et mana, puis applique l'effet ou demande une cible. `scroll` : objet consommé (pas de mana), `own` : son effet. */
+function castSpell(name, scroll, own) {
   const ch = viewedChar();
   if (!ch || !canEdit(ch)) return;
-  const fx = spellFx(name), cost = ch.maxMP > 0 && !scroll ? fx.cost : 0, t = tokById(ch.id), stuck = condWith(t, 'lock');
+  const fx = own || spellFx(name), cost = ch.maxMP > 0 && !scroll ? fx.cost : 0, t = tokById(ch.id), stuck = condWith(t, 'lock');
   if (ch.hp <= 0) return notif('⚠ Ce personnage est à terre.');
   if (stuck) return notif(`⚠ ${stuck.name} : impossible d'agir.`);
   if (ch.mp < cost) return notif(`⚠ Pas assez de mana (${ch.mp}/${cost}). Un repos long la restaure.`);
@@ -1922,7 +2099,7 @@ function castSpell(name, scroll) {
     if (G.hasActed[ch.id]) return notif('⚠ Vous avez déjà agi ce tour !');
   }
   if (fx.dice || fx.hex || fx.cure) {
-    G.cast = { id: ch.id, name, cost, scroll };
+    G.cast = { id: ch.id, name, cost, scroll, fx: own };
     showPane('map'); renderAll();
     return notif(`✨ ${name} : touchez ${fx.area ? 'le centre de la zone' : 'une cible'} sur la carte (Échap pour annuler).`, 5000);
   }
@@ -1993,34 +2170,36 @@ function renderGoldTab() {
   const pals = edit ? Object.values(G.chars).filter((c) => c.id !== ch.id) : [];
   const useBtn = (it, i) => {
     const fx = itemEffect(it);
-    return fx ? `<button class="btn-sm" onclick="drinkItem(${id},${i})">${fx.light ? ((tokById(ch.id) || {}).light ? 'Éteindre' : 'Allumer') : fx.label || (fx.scroll ? 'Lire' : 'Boire')}</button>` : gearOf(it) ? `<button class="btn-sm" onclick="equipItem(${id},${i})">Équiper</button>` : '';
+    return fx ? `<button class="btn-sm" title="${esc(fx.txt || '')}" onclick="drinkItem(${id},${i})">${fx.light ? ((tokById(ch.id) || {}).light ? 'Éteindre' : 'Allumer') : fx.mount && ch.mount ? 'Descendre' : fx.label || (fx.scroll ? 'Lire' : 'Boire')}</button>` : gearOf(it) ? `<button class="btn-sm" onclick="equipItem(${id},${i})">Équiper</button>` : '';
   };
   el.innerHTML = `<h4 class="lp-h">💰 Or de ${esc(ch.name)}</h4>
     <div class="coin-row">
-      <label>Or <input class="inp sm" type="number" min="0" value="${ch.gold}" ${edit ? '' : 'disabled'} onchange="setCoin(${id},'gold',this.value)"></label>
-      <label>Argent <input class="inp sm" type="number" min="0" value="${ch.silver}" ${edit ? '' : 'disabled'} onchange="setCoin(${id},'silver',this.value)"></label>
-      <label>Cuivre <input class="inp sm" type="number" min="0" value="${ch.copper}" ${edit ? '' : 'disabled'} onchange="setCoin(${id},'copper',this.value)"></label></div>
-    ${edit ? `<div class="coin-btns"><button class="btn-sm" onclick="addGold(${id},10)">+10po</button><button class="btn-sm" onclick="addGold(${id},50)">+50po</button><button class="btn-sm danger" onclick="addGold(${id},-10)">−10po</button></div>` : ''}
+      <label>Or <input class="inp sm" type="number" min="0" value="${ch.gold}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'gold',this.value)"></label>
+      <label>Argent <input class="inp sm" type="number" min="0" value="${ch.silver}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'silver',this.value)"></label>
+      <label>Cuivre <input class="inp sm" type="number" min="0" value="${ch.copper}" ${G.isMJ ? '' : 'disabled'} onchange="setCoin(${id},'copper',this.value)"></label></div>
+    ${G.isMJ ? `<div class="coin-btns"><button class="btn-sm" onclick="addGold(${id},10)">+10po</button><button class="btn-sm" onclick="addGold(${id},100)">+100po</button><button class="btn-sm danger" onclick="addGold(${id},-10)">−10po</button></div>` : ''}
     <div class="cs-line"><b>${total}</b> po total</div>
     <h4 class="lp-h">Équipement · CA ${ch.ac}</h4>
     <div class="inv-item"><span>${ico(ch.weapon.name, ch.weapon.icon)} ${esc(ch.weapon.name)}</span><small>arme en main</small></div>
     ${worn.map(([slot, n]) => `<div class="inv-item"><span>${ico(itemIcon(n))} ${esc(n)}</span>${edit ? `<button class="btn-sm" onclick="unequip(${id},${jsArg(slot)})">Retirer</button>` : ''}</div>`).join('')}
     <h4 class="lp-h">Inventaire</h4>
     ${inv.length ? inv.map((it, i) => `<div class="inv-item"><span>${ico(itemIcon(it))} ${esc(it)}</span>${edit ? `<span class="inv-btns">${useBtn(it, i)}${pals.length ? `<button class="btn-sm" title="Donner" aria-label="Donner" onclick="giveItem(${id},${i})">🎁</button>` : ''}<button class="btn-sm danger" aria-label="Jeter" onclick="removeItem(${id},${i})">✕</button></span>` : ''}</div>`).join('') : '<div class="empty">Inventaire vide</div>'}
-    ${pals.length ? `<div class="give-row"><label for="give-to">Donner à</label><select class="inp sm" id="give-to" onchange="_giveTo=this.value">${pals.map((c) => `<option value="${esc(c.id)}"${c.id === _giveTo ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn-sm" onclick="giveGold(${id},10)">10 po</button></div>` : ''}
-    <button class="btn-main" onclick="openShop()">🏪 Boutique</button>`;
+    ${pals.length ? `<div class="give-row"><label for="give-to">Donner à</label><select class="inp sm" id="give-to" onchange="_giveTo=this.value">${pals.map((c) => `<option value="${esc(c.id)}"${c.id === _giveTo ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+      <input class="inp sm" id="give-n" type="number" min="1" max="${ch.gold}" value="${Math.min(10, ch.gold)}" aria-label="Pièces d'or à donner"><button class="btn-sm" onclick="giveGold(${id})">💰 Donner l'or</button></div>` : ''}
+    <div class="shop-btns"><button class="btn-main" onclick="openShop('inn')">🍺 Auberge</button><button class="btn-main" onclick="openShop('adv')">🏪 Boutique</button></div>`;
 }
 
+/** Seul le MJ crée ou retire de l'argent. Les joueurs gagnent, vendent et donnent. */
 function setCoin(id, key, val) {
   const ch = G.chars[id];
-  if (!ch || !canEdit(ch)) return;
+  if (!ch || !G.isMJ) return;
   ch[key] = Math.max(0, parseInt(val, 10) || 0);
   persist(); renderGoldTab(); showChar();
 }
 
 function addGold(id, n) {
   const ch = G.chars[id];
-  if (!ch || !canEdit(ch)) return;
+  if (!ch || !G.isMJ) return;
   ch.gold = Math.max(0, ch.gold + n);
   log(`💰 ${ch.name}: ${n >= 0 ? '+' : ''}${n}po (total: ${ch.gold} po)`, 'gld');
   persist(); renderGoldTab(); showChar();
@@ -2082,9 +2261,9 @@ function giveItem(id, i) {
   persist(); renderGoldTab();
 }
 
-function giveGold(id, n) {
-  const ch = G.chars[id], to = giveTarget(ch);
-  if (!to) return;
+function giveGold(id) {
+  const ch = G.chars[id], to = giveTarget(ch), n = Math.floor(+qs('give-n').value);
+  if (!to || !(n > 0)) return;
   if (ch.gold < n) return notif('❌ Pas assez d\'or.');
   ch.gold -= n; to.gold += n;
   log(`💰 ${ch.name} donne ${n} po à ${to.name}`, 'gld');
@@ -2103,12 +2282,88 @@ function itemEffect(name) {
   if (name === 'Poison basique') return { venom: true, label: 'Enduire' };
   if (/^Baguette magique \(\d/.test(name)) return { scroll: 'Projectile magique', label: 'Utiliser' };
   if (Object.prototype.hasOwnProperty.call(SCROLLS, name)) return { scroll: SCROLLS[name] };
-  return null;
+  return useOf(name);
+}
+
+const useOf = (name) => (Object.prototype.hasOwnProperty.call(ITEM_USES, name) ? ITEM_USES[name] : null);
+
+/** Utilise un outil ou un service d'auberge (ITEM_USES dans data.js). Renvoie true si l'effet a eu lieu. */
+function applyUse(ch, name) {
+  const u = useOf(name), t = tokById(ch.id), no = (msg) => { notif(msg); return false; };
+  if (t && t.ds && t.ds[1] >= 3) return no('☠ Ce personnage est mort.');
+  if (ch.hp <= 0 && !u.heal && !u.sleep) return no('⚠ Ce personnage est à terre.');
+  if (G.initOrd.length && (u.sleep || u.guard || u.plant)) return no('⚠ Pas pendant un combat.');
+  if (u.daily && (ch.used || {})[name]) return no('⚠ Déjà utilisé : il faut un repos long.');
+  if (u.fx) { closeAllPopups(); castSpell(name, name, u.fx); return false; }              // la flasque disparaît une fois lancée
+
+  if (u.guard) {
+    if (!t) return no('⚠ Ce personnage n\'est pas sur la carte.');
+    if (guardsOf(ch.id).length) return no('⚠ Vous avez déjà un garde du corps.');
+    hireGuard(ch, t);
+    log(`⚔ Un garde du corps suit ${ch.name}.`, 'hl');
+  }
+  if (u.check) {
+    const d = rollDie(20), mod = statModifier(ch.stats[u.check]), total = d + mod + u.bonus;
+    showDice(total, [d], `${name} : d20${formatModifier(mod)}+${u.bonus}`, d === 20 ? 'crit' : d === 1 ? 'fum' : '', 20);
+    log(`🎲 ${ch.name} — ${name} : ${d}${formatModifier(mod)}+${u.bonus} = ${total}`, 'sy');
+  }
+  if (u.plant) {
+    if (!t) return no('⚠ Ce personnage n\'est pas sur la carte.');
+    if (!plantTent(t)) return no('⚠ Pas de place pour la tente ici.');
+    log(`🏕 ${ch.name} plante une tente.`, 'sy');
+  }
+  if (u.mount) {
+    ch.mount = !ch.mount;
+    log(`🐎 ${ch.name} ${ch.mount ? 'monte en selle' : 'descend de cheval'}.`, 'sy');
+  }
+  if (u.write) {
+    const page = (prompt('Que voulez-vous écrire ?') || '').trim().slice(0, 1000);
+    if (!page) return false;
+    ch.notes = (ch.notes ? ch.notes + '\n' : '') + '📖 ' + page;
+    notif('📖 Page ajoutée à vos notes.');
+  }
+  if (u.rumor) {
+    const r = RUMORS[rollDie(RUMORS.length) - 1];
+    log(`🍺 Rumeur : ${r}`, 'sy', true);                                                  // seul l'acheteur l'entend
+    notif(`🍺 « ${r} »`, 9000);
+  }
+
+  const around = Object.values(G.chars).filter((c) => c !== ch && tokById(c.id));
+  if (u.sleep) {
+    restChar(ch);
+    log(`🌙 ${ch.name} dort : ${name}.`, 'hl');
+    nightFall();
+  }
+  const eaters = [ch, ...(u.group ? around.slice(0, 3) : [])];
+  const n = u.heal ? castDamage(u.heal, name) : 0;
+  eaters.forEach((c) => {
+    const k = tokById(c.id);
+    if (n && k) applyHp(k, n, `💚 ${name} →`); else if (n) c.hp = Math.min(c.maxHP, c.hp + n);
+    (u.cure || []).forEach((x) => k && dropCond(k, x));
+    (u.cond || []).forEach((x) => k && addCond(k, x));
+  });
+  if (u.daily) ch.used = { ...ch.used, [name]: 1 };
+  return true;
+}
+
+/** Voile de nuit, le temps de s'endormir. */
+function nightFall() {
+  const el = document.createElement('div');
+  el.className = 'night';
+  el.textContent = '🌙 Vous dormez…';
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2600);
 }
 
 function drinkItem(id, i) {
   const ch = G.chars[id], name = ch && (ch.inventory || [])[i], fx = name && itemEffect(name), t = tokById(id);
   if (!fx || !canEdit(ch)) return;
+  if (useOf(name)) {
+    if (!applyUse(ch, name)) return;
+    if (!fx.keep) ch.inventory.splice(ch.inventory.indexOf(name), 1);
+    persist(); updTurn(); showChar();
+    return renderGoldTab();
+  }
   if (fx.scroll) return castSpell(fx.scroll, name);          // le parchemin disparaît une fois le sort lancé
   if (fx.light) {
     if (!t) return notif('⚠ Ce personnage n\'est pas sur la carte.');
@@ -2143,14 +2398,18 @@ function drinkItem(id, i) {
 
 let _shopKey = 'inn';
 
-function openShop() { shopTab(_shopKey); openModal('modal-shop'); }
+function openShop(key) { shopTab(key || _shopKey); openModal('modal-shop'); }
 
 function shopTab(key) {
   _shopKey = key;
   qs('shop-tabs').innerHTML = Object.keys(SHOPS).map((k) => `<button class="rtab${k === key ? ' on' : ''}" onclick="shopTab('${k}')">${esc(SHOPS[k].title)}</button>`).join('') + `<button class="rtab${key === 'sell' ? ' on' : ''}" onclick="shopTab('sell')">💰 Vendre</button>`;
   if (key === 'sell') return renderSell();
-  qs('shop-list').innerHTML = SHOPS[key].items.map((it, i) => `<div class="shop-row"><span>${ico(itemIcon(it.name))} ${esc(it.name)}</span><small>💰 ${esc(it.price)}</small>
-    <button class="btn-sm" onclick="buyItem('${key}',${i})">Acheter</button></div>`).join('');
+  const inn = key === 'inn';
+  qs('shop-list').innerHTML = (inn ? '<div class="inn-view" role="img" aria-label="La salle de l\'auberge"></div>' : '') + SHOPS[key].items.map((it, i) => {
+    const u = useOf(it.name);
+    return `<div class="shop-row"><span>${ico(itemIcon(it.name))} <span class="sp-txt">${esc(it.name)}${u ? `<small>${esc(u.txt)}</small>` : ''}</span></span><small>💰 ${esc(it.price)}</small>
+    <button class="btn-sm" onclick="buyItem('${key}',${i})">${inn && u ? u.label : 'Acheter'}</button></div>`;
+  }).join('');
 }
 
 const IN_COPPER = { po: 100, pa: 10, pc: 1 };
@@ -2194,12 +2453,12 @@ function buyItem(key, i) {
   if (!price) return;
   const purse = ch.gold * 100 + ch.silver * 10 + ch.copper;
   if (purse < price) return notif(`❌ Pas assez d'argent ! (${purse / 100} po pour ${it.price})`);
+  if (key === 'inn' && !applyUse(ch, it.name)) return;       // à l'auberge, on consomme sur place
   const rest = purse - price;                              // le marchand fait l'appoint et rend la monnaie
   ch.gold = Math.floor(rest / 100); ch.silver = Math.floor(rest / 10) % 10; ch.copper = rest % 10;
-  ch.inventory = ch.inventory || [];
-  ch.inventory.push(it.name);
+  if (key !== 'inn') ch.inventory = [...(ch.inventory || []), it.name];
   log(`💰 ${ch.name} achète: ${it.name} (${it.price})`, 'gld');
-  notif(`✅ Acheté: ${it.name}`);
+  if (!useOf(it.name)?.rumor) notif(`✅ ${key === 'inn' ? 'Payé' : 'Acheté'}: ${it.name}`);
   persist(); showChar(); renderGoldTab();
 }
 

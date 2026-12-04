@@ -125,21 +125,28 @@ function hashStr(str) {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + str.length.toString(36);
 }
 
-/** Tuiles [{gx,gy,type}] → { k:'p1', d:[types], v:[idxType,gx,gy,…] } (ordre conservé). Sinon inchangé. */
+/** Tuiles [{gx,gy,type,r?,c?}] → { k:'p1', d:[types], v:[idxType,gx,gy,…], r:[rang,quarts de tour,…], c:[rang,contenu du coffre,…] } (ordre conservé). Sinon inchangé. */
 function packTiles(tiles) {
   if (!Array.isArray(tiles) || !tiles.length) return tiles;
-  const types = [], idx = {}, v = [];
+  const types = [], idx = {}, v = [], r = [], c = [];
   for (const t of tiles) {
-    if (!t || !Number.isInteger(t.gx) || !Number.isInteger(t.gy) || typeof t.type !== 'string' || Object.keys(t).length !== 3) return tiles;
+    if (!t || !Number.isInteger(t.gx) || !Number.isInteger(t.gy) || typeof t.type !== 'string' || Object.keys(t).length !== 3 + ('r' in t) + ('c' in t)) return tiles;
     if (!(t.type in idx)) { idx[t.type] = types.length; types.push(t.type); }
+    if (t.r) r.push(v.length / 3, t.r);
+    if (t.c) c.push(v.length / 3, t.c);
     v.push(idx[t.type], t.gx, t.gy);
   }
-  return { k: 'p1', d: types, v };
+  return { k: 'p1', d: types, v, ...(r.length ? { r } : {}), ...(c.length ? { c } : {}) };
 }
 function unpackTiles(p) {
   if (!p || p.k !== 'p1' || !Array.isArray(p.v)) return p;
   const out = [];
   for (let i = 0; i + 2 < p.v.length; i += 3) out.push({ gx: p.v[i + 1], gy: p.v[i + 2], type: p.d[p.v[i]] });
+  if (Array.isArray(p.r)) for (let i = 0; i + 1 < p.r.length; i += 2) if (out[p.r[i]] && (p.r[i + 1] & 3)) out[p.r[i]].r = p.r[i + 1] & 3;
+  if (Array.isArray(p.c)) for (let i = 0; i + 1 < p.c.length; i += 2) {
+    const t = out[p.c[i]], c = p.c[i + 1];
+    if (t && isPlain(c)) t.c = c.mimic ? { mimic: true } : { gold: Math.max(0, Math.floor(Number(c.gold)) || 0), items: (Array.isArray(c.items) ? c.items : []).map(String) };
+  }
   return out;
 }
 
@@ -390,7 +397,7 @@ function applyRemoteDeletions(db) {
   // Mon personnage actif a été supprimé
   if (G.myChar && gone.chars.includes(G.myChar.id) && G.ses && db.sessions[G.ses]) {
     const name = G.myChar.name;
-    G.tokens = G.tokens.filter((t) => t.id !== G.myChar.id);
+    G.tokens = G.tokens.filter((t) => t.id !== G.myChar.id && t.guard !== G.myChar.id);
     delete G.chars[G.myChar.id];
     G.myChar = null;
     notif(`⚠ Votre personnage « ${name} » a été supprimé.`, 6000);
@@ -950,7 +957,7 @@ async function deleteChar(index) {
   const [removed] = db.users[G.currentUser].chars.splice(index, 1);
   Object.values(db.sessions).forEach((s) => {
     delete (s.chars || {})[removed.id];
-    s.tokens = (s.tokens || []).filter((t) => t.id !== removed.id);
+    s.tokens = (s.tokens || []).filter((t) => t.id !== removed.id && t.guard !== removed.id);
   });
   saveDB(db);
   refreshDash();

@@ -38,37 +38,36 @@
   <!-- ============ HERO ============ -->
   <header class="hero">
     <div class="hero-art" aria-hidden="true"><div class="scene">
-      <i class="eye"></i><i class="maw"></i><i class="cloud"></i><i class="cloud low"></i>
-      <i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i><i class="spark"></i>
+      <i class="eye"></i><i class="cloud"></i><i class="cloud low"></i>
     </div></div>
     <div id="particles"></div>
 
     <div class="hero-content">
       <div class="hero-head">
-      <p class="hero-sub">Bienvenue, Aventurier</p>
+      <p class="hero-sub">La Taverne des Héros</p>
       <h1 class="hero-title">Donjons<br><span class="amp">&amp;</span> Dragons</h1>
-      <p class="hero-tagline">Le monde attend vos exploits. Forgez votre légende dans les flammes du destin — si vous en avez le courage.</p>
+      <p class="hero-tagline">Créez votre héros, retrouvez vos amis et jouez sur la même carte, avec les dés et la voix. Il ne manque qu'un maître du jeu.</p>
       </div>
       <div class="hero-buttons">
         <a class="btn btn-primary" href="auth.html">⚔ Jouer</a>
-        <a class="btn btn-secondary" href="#classes">Découvrir les Classes</a>
+        <a class="btn btn-secondary" href="#classes">Voir les classes</a>
       </div>
     </div>
   </header>
 
   <!-- ============ CLASSES (cartes générées par landing.js) ============ -->
   <section id="classes" class="section">
-    <div class="section-header reveal"><span class="rune-line">⚔</span><h2 class="section-title">Les Classes</h2></div>
+    <div class="section-header reveal"><span class="rune-line">⚔</span><h2 class="section-title">Choisissez votre classe</h2></div>
     <div id="classes-grid" class="grid"></div>
   </section>
 
   <!-- ============ DÉS ============ -->
   <section id="dice" class="section section-dark">
-    <div class="section-header reveal"><span class="rune-line">🎲</span><h2 class="section-title">Le Sort en est Jeté</h2></div>
+    <div class="section-header reveal"><span class="rune-line">🎲</span><h2 class="section-title">Lancez les dés</h2></div>
     <div class="dice-box reveal">
-      <p class="dice-intro">Choisissez votre dé</p>
+      <p class="dice-intro">Un clic sur le dé suffit.</p>
       <div id="dice-selector" class="dice-selector"></div>
-      <button id="dice-display" class="dice-display" aria-label="Lancer le dé">🎲</button>
+      <button id="dice-display" class="dice-display" aria-label="Lancer le dé"><canvas id="dice-3d"></canvas></button>
       <div id="dice-result" class="dice-result" role="status">—</div>
       <div id="dice-label" class="dice-label"></div>
       <div id="dice-history" class="dice-history"></div>
@@ -78,19 +77,19 @@
 
   <!-- ============ BESTIAIRE (cartes générées par landing.js) ============ -->
   <section id="bestiary" class="section">
-    <div class="section-header reveal"><span class="rune-line">💀</span><h2 class="section-title">Le Bestiaire</h2></div>
+    <div class="section-header reveal"><span class="rune-line">💀</span><h2 class="section-title">Ce qui vous attend dehors</h2></div>
     <div id="bestiary-grid" class="grid"></div>
   </section>
 
   <!-- ============ UNIVERS ============ -->
   <section id="lore" class="section section-dark">
-    <div class="section-header reveal"><span class="rune-line">📜</span><h2 class="section-title">L'Univers des Royaumes</h2></div>
+    <div class="section-header reveal"><span class="rune-line">📜</span><h2 class="section-title">Où se passe l'histoire</h2></div>
     <div class="lore-layout">
       <div class="lore-text reveal">
         <h3>Les Royaumes Oubliés</h3>
-        <p>Depuis l'aube des temps, les Royaumes Oubliés s'étendent au-delà de ce que l'œil peut percevoir. Des cités de cristal aux forêts éternelles, des abysses sous-marins aux citadelles célestes — chaque recoin regorge de mystères et de dangers.</p>
-        <p>Là où les dieux marchaient autrefois parmi les mortels, seules demeurent leurs empreintes : des temples croulants, des artefacts de puissance incommensurable, des prophéties gravées dans des langues oubliées depuis des millénaires.</p>
-        <p>Votre destin vous y attend. Les étoiles ont tracé votre chemin. Il ne reste qu'à trouver le courage de l'emprunter.</p>
+        <p>La plupart des groupes partent de Miremonde. On y trouve des lits, de la soupe et toujours quelqu'un qui a perdu une charrette, un cousin ou une relique.</p>
+        <p>À l'est, la route monte vers Crâne-Noir. Au sud, elle descend dans le Val des Ombres, où personne ne campe deux nuits de suite.</p>
+        <p>Aucune route ne mène à l'Antre du Dragon. Ceux qui savent y aller n'en parlent qu'après la troisième bière.</p>
       </div>
 
       <!-- Carte en relief (images/royaumes.jpg) annotée en SVG, viewBox 400×280 -->
@@ -113,7 +112,7 @@
           <text x="163" y="236">Val des Ombres</text>
           <svg x="106" y="60" width="22" height="22" viewBox="7 3 1 1"><image href="images/icones.webp" width="14" height="14"/></svg>
           <text x="117" y="92" fill="#8b1a1a">Antre du Dragon</text>
-          <text x="200" y="273" class="map-legend">Les Royaumes Oubliés — Cartographie Partielle</text>
+          <text x="200" y="273" class="map-legend">Carte incomplète : le cartographe n'est pas revenu</text>
         </g>
       </svg>
     </div>
@@ -121,7 +120,7 @@
 
   <!-- ============ SORTS ============ -->
   <section id="spells" class="section">
-    <div class="section-header reveal"><span class="rune-line">✨</span><h2 class="section-title">Grimoire des Sorts</h2></div>
+    <div class="section-header reveal"><span class="rune-line">✨</span><h2 class="section-title">Quelques sorts</h2></div>
     <div class="spell-card reveal">
       <div id="spell-card-body">
         <h3 id="spell-name"></h3>
@@ -129,18 +128,18 @@
         <p id="spell-desc" class="spell-desc"></p>
         <p id="spell-components" class="spell-components"></p>
       </div>
-      <button id="spell-btn" class="btn btn-secondary">Découvrir un Sort</button>
+      <button id="spell-btn" class="btn btn-secondary">Un autre sort</button>
     </div>
   </section>
 
   <!-- ============ PIED DE PAGE ============ -->
   <footer class="footer">
     <h3>⚔ La Taverne des Héros ⚔</h3>
-    <p>Forgé dans les flammes du destin · Dungeons &amp; Dragons · Fan Site Non-Officiel</p>
-    <p class="footer-emojis">🐉 ⚔ 🎲 ✦ 📜 ✦ 🎲 ⚔ 🐉</p>
+    <p>Site de fans, sans lien avec l'éditeur de Dungeons &amp; Dragons.</p>
   </footer>
 
   <script src="js/icones.js"></script>
+  <script src="js/des.js"></script>
   <script src="js/landing.js"></script>
 </body>
 </html>

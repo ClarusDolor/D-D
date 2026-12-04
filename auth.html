@@ -22,7 +22,6 @@
      ====================================================================== -->
 <div class="scr on" id="auth">
   <div class="auth-wrap">
-    <div class="auth-dragon">🐉</div>
     <h1 class="auth-title">Donjons <span>&amp;</span> Dragons</h1>
     <p class="auth-sub">✦ Table Virtuelle de Jeu ✦</p>
 
@@ -224,14 +223,24 @@
 
         <h4 class="lp-h">Décor</h4>
         <div class="tool-grid" id="prop-grid">
-          <button class="tbtn" data-tool="chest" onclick="setTool('chest')" title="Le premier héros qui l'ouvre reçoit un butin">🎁 Coffre</button>
-          <button class="tbtn" data-tool="table" onclick="setTool('table')">🪑 Table</button>
-          <button class="tbtn" data-tool="barrel" onclick="setTool('barrel')">🛢 Tonneau</button>
-          <button class="tbtn" data-tool="crate" onclick="setTool('crate')">📦 Caisse</button>
-          <button class="tbtn" data-tool="column" onclick="setTool('column')">🏛 Colonne</button>
-          <button class="tbtn" data-tool="statue" onclick="setTool('statue')">🗿 Statue</button>
-          <button class="tbtn" data-tool="stairs" onclick="setTool('stairs')">⬆ Escalier</button>
-          <button class="tbtn" data-tool="fire"  onclick="setTool('fire')" title="Éclaire les alentours">🏕 Feu de camp</button>
+          <button class="tbtn span2" data-tool="turn" onclick="setTool('turn')" title="Touchez un meuble, un rocher ou une porte : il fait un quart de tour">↻ Tourner un objet</button>
+          <button class="tbtn" data-tool="chest" onclick="setTool('chest')" title="Le premier héros qui l'ouvre reçoit un butin"><i class="prop" style="--i:8"></i>Coffre</button>
+          <button class="tbtn" data-tool="table" onclick="setTool('table')"><i class="prop" style="--i:7"></i>Table</button>
+          <button class="tbtn" data-tool="bench" onclick="setTool('bench')"><i class="prop" style="--i:20"></i>Grande table</button>
+          <button class="tbtn" data-tool="chair" onclick="setTool('chair')"><i class="prop" style="--i:17"></i>Chaise</button>
+          <button class="tbtn" data-tool="bed" onclick="setTool('bed')"><i class="prop" style="--i:16"></i>Lit</button>
+          <button class="tbtn" data-tool="shelf" onclick="setTool('shelf')"><i class="prop" style="--i:18"></i>Étagère</button>
+          <button class="tbtn" data-tool="rug" onclick="setTool('rug')"><i class="prop" style="--i:19"></i>Tapis</button>
+          <button class="tbtn" data-tool="barrel" onclick="setTool('barrel')"><i class="prop" style="--i:10"></i>Tonneau</button>
+          <button class="tbtn" data-tool="crate" onclick="setTool('crate')"><i class="prop" style="--i:15"></i>Caisse</button>
+          <button class="tbtn" data-tool="column" onclick="setTool('column')"><i class="prop" style="--i:11"></i>Colonne</button>
+          <button class="tbtn" data-tool="statue" onclick="setTool('statue')"><i class="prop" style="--i:12"></i>Statue</button>
+          <button class="tbtn" data-tool="stairs" onclick="setTool('stairs')"><i class="prop" style="--i:13"></i>Escalier</button>
+          <button class="tbtn" data-tool="fire" onclick="setTool('fire')" title="Éclaire les alentours"><i class="prop" style="--i:14"></i>Feu</button>
+          <button class="tbtn" data-tool="tomb" onclick="setTool('tomb')"><i class="prop" style="--i:21"></i>Tombe</button>
+          <button class="tbtn" data-tool="bones" onclick="setTool('bones')"><i class="prop" style="--i:22"></i>Os</button>
+          <button class="tbtn" data-tool="log" onclick="setTool('log')"><i class="prop" style="--i:23"></i>Tronc</button>
+          <button class="tbtn" data-tool="tent" onclick="setTool('tent')" title="Les héros peuvent y dormir"><i class="prop" style="--i:24"></i>Tente</button>
         </div>
 
         <h4 class="lp-h">Fond de Carte (MJ)</h4>
@@ -395,6 +404,7 @@
 
     <div class="rp-panel" id="rp-dice">
       <div class="dice-box">
+        <canvas class="dice-3d" id="dice-3d" aria-hidden="true"></canvas>
         <div class="dice-total" id="dice-total">—</div>
         <div class="dice-pips" id="dice-pips"></div>
         <div class="dice-sub" id="dice-sub">Lancez un dé</div>
@@ -521,6 +531,13 @@
     </div>
     <button class="btn-main" onclick="createCustomMonster()">👹 Placer sur la carte</button>
     <button class="btn-sm wide" onclick="closeModal('modal-cmon')">Annuler</button>
+  </div>
+</div>
+
+<!-- ---- Coffre (MJ) et tente : contenu écrit par game.js ---- -->
+<div class="modal" id="modal-cell">
+  <div class="modal-box"><h3></h3><div id="cell-box"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-cell')">Fermer</button>
   </div>
 </div>
 
@@ -733,6 +750,7 @@
 </div>
 
 <script src="js/icones.js"></script>
+<script src="js/des.js"></script>
 <script src="js/data.js"></script>
 <script src="js/db.js"></script>
 <script src="js/map.js"></script>

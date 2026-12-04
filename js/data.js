@@ -419,6 +419,53 @@ const SHOPS = {
   ]}
 };
 
+/**
+ * Ce que font les services de l'auberge (dès l'achat) et les outils (bouton dans l'inventaire).
+ * label : texte du bouton · txt : explication · keep : l'objet n'est pas consommé ·
+ * sleep : repos complet · heal : dés de soin · cure : états retirés · cond : états gagnés · group : toute la table (4 héros) ·
+ * check + bonus : jet de caractéristique aidé par l'outil · daily : une fois par repos long · fx : effet lancé sur une case.
+ */
+const ITEM_USES = {
+  'Chambre partagée (nuit)': { label: 'Dormir', sleep: true, txt: 'PV, mana et capacités au maximum.' },
+  'Chambre privée (nuit)':   { label: 'Dormir', sleep: true, cond: ['🛡'], txt: 'Repos complet, et +2 à la CA au prochain combat.' },
+  'Suite luxueuse (nuit)':   { label: 'Dormir', sleep: true, cond: ['🛡', '💪'], txt: 'Repos complet, +2 à la CA et +3 aux dégâts au prochain combat.' },
+  'Repas simple':            { label: 'Manger', heal: '1d4', txt: 'Rend 1d4 PV.' },
+  'Repas copieux':           { label: 'Manger', heal: '2d6', txt: 'Rend 2d6 PV.' },
+  'Banquet pour 4':          { label: 'Manger', heal: '4d6', group: true, txt: 'Rend 4d6 PV à vous et à trois compagnons.' },
+  'Chope de bière':          { label: 'Boire', heal: '1d4', cure: ['👁'], txt: 'Rend 1d4 PV et chasse la peur.' },
+  'Vin fin (bouteille)':     { label: 'Boire', heal: '2d4', cure: ['👁'], group: true, txt: 'Rend 2d4 PV et chasse la peur, pour quatre.' },
+  'Bain chaud':              { label: 'Se laver', cure: ['❄', '🔥', '💫'], txt: 'Retire Gelé, En feu et Étourdi.' },
+  'Soins de base':           { label: 'Se soigner', heal: '2d8', cure: ['☠'], txt: 'Rend 2d8 PV et soigne le poison.' },
+  'Rumeur locale':           { label: 'Écouter', rumor: true, txt: 'Le tavernier vous glisse un secret.' },
+  'Garde du corps (jour)':   { label: 'Engager', guard: true, txt: 'Vous suit et frappe vos ennemis, jusqu\'à votre prochaine nuit.' },
+  'Corde de chanvre (18m)':  { label: 'Grimper', keep: true, check: 'for', bonus: 5, txt: 'Jet de Force +5 pour grimper ou descendre.' },
+  'Pied-de-biche':           { label: 'Forcer', keep: true, check: 'for', bonus: 5, txt: 'Jet de Force +5 pour forcer une porte ou un coffre.' },
+  'Outils de voleur':        { label: 'Crocheter', keep: true, check: 'dex', bonus: 5, txt: 'Jet de Dextérité +5 pour une serrure ou un piège.' },
+  'Kit d\'herboriste':       { label: 'Soigner', keep: true, daily: true, heal: '2d4', cure: ['☠'], txt: 'Rend 2d4 PV et soigne le poison, une fois par repos long.' },
+  'Huile (flasque)':         { label: 'Lancer', keep: true, fx: { dice: '1d6', save: 'dex', hex: '🔥', range: 4 }, txt: 'Enflamme une cible à 4 cases : 1d6, puis le feu brûle.' },
+  'Rations (1 jour)':        { label: 'Manger', heal: '1d4', txt: 'Rend 1d4 PV. Il en faut une pour dormir sous la tente.' },
+  'Tente (2 pers.)':         { label: 'Planter', plant: true, txt: 'Se pose sur la carte. Touchez-la pour dormir à deux (une ration) ou la replier.' },
+  'Cheval de selle':         { label: 'Monter', keep: true, mount: true, txt: '+4 cases de déplacement en combat.' },
+  'Livre vierge':            { label: 'Écrire', keep: true, write: true, txt: 'Ajoute une page à vos notes.' }
+};
+
+const GUARD = { avatar: 'chevalier', hp: 22, ac: 16, dex: 12, atk: 5, dice: 1, faces: 8, dmg: 3, range: 2 };
+
+const RUMORS = [
+  'Le vieux puits du village souffle de l\'air chaud la nuit. Personne n\'ose y descendre.',
+  'Un marchand paie double pour des écailles de dragon, et ne dit pas pourquoi.',
+  'Le garde de la porte nord s\'endort toujours après la troisième cloche.',
+  'On a vu de la lumière dans la crypte. Elle est scellée depuis cent ans.',
+  'Le meunier n\'a plus d\'ombre depuis la dernière pleine lune.',
+  'Un coffre est enterré sous l\'arbre mort, mais celui qui creuse entend pleurer.',
+  'Des gobelins achètent leur pain ici, déguisés en enfants.',
+  'La dame du manoir ne vieillit pas. Mon grand-père l\'a connue pareille.',
+  'Un navire est rentré au port sans équipage, la table encore servie.',
+  'Le loup blanc de la forêt ne chasse que les menteurs.',
+  'Celui qui dort trois nuits dans la caverne en ressort avec une autre voix.',
+  'Le prêtre cache une clé dans la statue, sous la main gauche.'
+];
+
 
 /* ==========================================================================
    9. UTILITAIRES PURS (sans effet de bord, utilisables partout)

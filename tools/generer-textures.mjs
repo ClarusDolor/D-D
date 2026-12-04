@@ -184,7 +184,7 @@ function blur(m, r) {
   return a;
 }
 /** Éclaire la toile et l'écrit en PNG. */
-function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relief = 1, shadow = true, ink = 1, page = false, outside = null } = {}) {
+function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relief = 1, shadow = true, ink = 1, page = false, outside = null, net = false } = {}) {
   const { w, h, ppc, H, C, A } = m, sm = blur(m, Math.max(1, Math.round(ppc * 0.07)));
   const at = m.wrap ? (v, n) => mod(v, n) : (v, n) => (v < 0 ? 0 : v >= n ? n - 1 : v);
   const L = [-0.5, -0.58, 0.64], slope = 0.95, W = w / SS, HH = h / SS, out = new Float32Array(W * HH * 3), cover = new Float32Array(W * HH);
@@ -195,10 +195,11 @@ function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relie
     const ndl = Math.max(0, nx * L[0] + ny * L[1] + nl * L[2]) / L[2];
     let sh = 0;
     if (shadow) for (let d = 0.04; d < 1.3; d *= 1.1) {
-      const q = H[at(Math.round(j - 0.757 * d * ppc), h) * w + at(Math.round(k - 0.653 * d * ppc), w)] - z - d * slope;
+      const kx = at(Math.round(k - 0.653 * d * ppc), w); if (net && Math.floor(kx / h) !== Math.floor(k / h)) break;      // chaque case garde son ombre
+      const q = H[at(Math.round(j - 0.757 * d * ppc), h) * w + kx] - z - d * slope;
       if (q > sh) sh = q;
     }
-    const lit = 1 - 0.85 * sstep(0, 0.16, sh), ao = clamp(1 - (sm[i] - z) * 5, 0.35, 1.12);
+    const lit = 1 - (net ? 0.5 : 0.85) * sstep(0, net ? 0.3 : 0.16, sh), ao = clamp(1 - (sm[i] - z) * 5, 0.35, 1.12);
     const px = (k + 0.5) / ppc, py = (j + 0.5) / ppc;
     let r = amb[0] * ao + sun[0] * ndl * lit, g = amb[1] * ao + sun[1] * ndl * lit, b = amb[2] * ao + sun[2] * ndl * lit;
     for (const q of m.lights) {
@@ -218,7 +219,7 @@ function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relie
     out[t * 3] += al * mix(tone(C[i * 3] * r), 0.11, line); out[t * 3 + 1] += al * mix(tone(C[i * 3 + 1] * g), 0.065, line); out[t * 3 + 2] += al * mix(tone(C[i * 3 + 2] * b), 0.035, line);
   }
   for (let t = 0; t < cover.length; t++) { const q = cover[t] || 1; out[t * 3] /= q; out[t * 3 + 1] /= q; out[t * 3 + 2] /= q; cover[t] /= SS * SS; }
-  writePng(finish(out, cover, W, HH, ppc / SS, m.wrap, page, outside), cover, W, HH, name);
+  writePng(finish(out, cover, W, HH, ppc / SS, m.wrap, page, outside, net), cover, W, HH, name);
 }
 
 /** Papier vieilli : couleur en un point. */
@@ -231,7 +232,7 @@ function hatch(x, y) {
 }
 
 /** Finition « livre » : touche de peinture (filtre de Kuwahara), teinte sépia, grain, page. */
-function finish(src, cover, W, H, ppc, wrap, page, outside) {
+function finish(src, cover, W, H, ppc, wrap, page, outside, net) {
   const dst = new Float32Array(src.length), R = Math.max(1, Math.round(ppc / 45)), G = [];
   for (let y = 0; y <= R; y++) for (let x = 0; x <= R; x++) if (x * x + y * y <= R * R + 1) G.push([x, y, Math.exp(-(x * x + y * y) / (R * R))]);
   const at = wrap ? mod : (v, n) => (v < 0 ? 0 : v >= n ? n - 1 : v);
@@ -248,9 +249,14 @@ function finish(src, cover, W, H, ppc, wrap, page, outside) {
     }
     sum = sum || 1; br /= sum; bg /= sum; bb /= sum;
     const i = (j * W + k) * 3, x = (k + 0.5) / ppc, y = (j + 0.5) / ppc;
-    let r = mix(src[i], br, 0.65), g = mix(src[i + 1], bg, 0.65), b = mix(src[i + 2], bb, 0.65);
+    const kw = net ? 0.15 : 0.65, ds = net ? 0.14 : 0.34;      // net : objets détourés, plus piqués et plus colorés
+    let r = mix(src[i], br, kw), g = mix(src[i + 1], bg, kw), b = mix(src[i + 2], bb, kw);
     const l = 0.3 * r + 0.55 * g + 0.15 * b, grain = 0.95 + 0.1 * fbm(x, y, 16, 2, 940);
-    r = mix(r, l * 1.1, 0.34) * grain + 0.012; g = mix(g, l, 0.34) * grain + 0.008; b = mix(b, l * 0.84, 0.34) * grain + 0.004;
+    r = mix(r, l * 1.1, ds) * grain + 0.012; g = mix(g, l, ds) * grain + 0.008; b = mix(b, l * 0.84, ds) * grain + 0.004;
+    if (net) {                                               // bord assombri : jamais de liseré clair autour de l'objet
+      let c = 1; for (let q = 1; q < 6; q++) c = Math.min(c, 1 - (1 - Math.min(cover[at(j - q, H) * W + k], cover[at(j + q, H) * W + k], cover[j * W + at(k - q, W)], cover[j * W + at(k + q, W)])) * (1.17 - q * 0.17));
+      c = Math.min(c, cover[j * W + k] ** 2); r = mix(0.07, r, c); g = mix(0.04, g, c); b = mix(0.025, b, c);
+    }
     if (page) {
       const CW = W / ppc, CH = H / ppc, rim = Math.min(x, y, CW - x, CH - y), rough = rim + (fbm(x, y, 2, 4, 910) - 0.5) * 0.5, d = outside ? outside(x, y) : -1;
       const wash = sstep(0.1, 0.3, rough), cov = wash * sstep(0.7 / ppc, -0.7 / ppc, d);
@@ -362,9 +368,10 @@ function stain(m, cx, cy, R, s, col) {
 }
 /** Distance au segment a → b. */
 const seg = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)); return Math.hypot(x - ax - dx * t, y - ay - dy * t); };
+let SLAB = 1;                              // échelle des pavés : un lit de deux cases tient dans une seule
 /** Pavé d'une matière donnée : fn(u, v, distance au bord) remplit `o`. */
 function slab(m, cx, cy, hw, hh, ang, fn) {
-  stamp(m, cx, cy, Math.hypot(hw, hh) + 0.05, (dx, dy) => { const [u, v] = rot(dx, dy, ang), d = Math.min(hw - Math.abs(u), hh - Math.abs(v)); if (d < 0) return 0; fn(u, v, d); return sstep(0, 0.02, d); });
+  stamp(m, cx, cy, (Math.hypot(hw, hh) + 0.05) * SLAB, (dx, dy) => { const [u, v] = rot(dx / SLAB, dy / SLAB, ang), d = Math.min(hw - Math.abs(u), hh - Math.abs(v)); if (d < 0) return 0; fn(u, v, d); return sstep(0, 0.02, d); });
 }
 const stone = (x, y, h, k = 1) => { const g = fbm(x + 40, y + 40, 8, 4, 21); return ret(h + 0.02 * g, 0.60, 0.56, 0.51, k * (0.55 + 0.65 * g)); };
 const column = (m, x, y) => stamp(m, x, y, 0.5, (dx, dy) => { const d = Math.hypot(dx, dy), q = 0.42 - Math.max(Math.abs(dx), Math.abs(dy)); if (q < 0) return 0; const a = Math.atan2(dy, dx); stone(x + dx, y + dy, d < 0.33 ? 0.8 - (d > 0.26 && Math.cos(a * 12) > 0.2 ? 0.1 : 0) : 0.16, d < 0.2 ? 1.1 : 1); return 1; });
@@ -635,14 +642,30 @@ const jobs = {
 
   /* ---------- Objets détourés, cases de 256 px. L'ordre compte : voir PROPS dans js/map.js ---------- */
   sprites() {
-    const m = canvas(16, 1, 256); m.A.fill(0);
+    const m = canvas(25, 1, 256); m.A.fill(0);
+    SLAB = 0.54; bed(m, 16.5, 0.5); SLAB = 0.48; tomb(m, 21.5, 0.5); SLAB = 1;
+    // Tente vue de dessus : deux pans de toile rayée, faîte, entrée sombre à droite, cordes et piquets
+    stamp(m, 24.5, 0.5, 0.5, (dx, dy) => {
+      const ax = Math.abs(dx), ay = Math.abs(dy), rope = Math.min(seg(ax, ay, 0.3, 0.26, 0.45, 0.41), seg(ax, ay, 0, 0.26, 0, 0.41)), peg = Math.min(Math.hypot(ax - 0.45, ay - 0.41), Math.hypot(ax, ay - 0.41));
+      const hh = 0.27 + 0.05 * (ax / 0.36) ** 2, hw = 0.36 - 0.05 * ay / 0.3;
+      if (ax < hw && ay < hh) {
+        const q = ay / hh, f = fbm(dx * 3 + 20, dy + 20, 4, 3, 6), red = mod(dx + 0.06, 0.24) < 0.12;
+        if (ay < 0.018) return ret(0.32, 0.36, 0.22, 0.12), 1;                                   // faîte
+        if (dx > hw - 0.17 * (1 - q) && q < 0.8) return ret(0.1, 0.13, 0.08, 0.06), 1;           // entrée
+        return ret(0.12 + 0.17 * (1 - q) + 0.03 * f, red ? 0.62 : 0.86, red ? 0.17 : 0.76, red ? 0.12 : 0.55, (0.72 + 0.5 * f) * (hh - ay < 0.03 ? 0.6 : 1) * (dy > 0 ? 1.25 : 1)), 1;
+      }
+      if (peg < 0.022) return ret(0.1, 0.36, 0.24, 0.14), 1;
+      return rope < 0.008 ? (ret(0.04, 0.72, 0.6, 0.4), 1) : 0;
+    }); SLAB = 1;
+    chair(m, 17.5, 0.46, 0); shelf(m, 18.5, 0.5, 0.46); rug(m, 19.5, 0.5, 0.47, 0.33, 0); bones(m, 22.5, 0.47, 0, 1.15); log(m, 23.5, 0.5, 0.45, 0.17, 0);
+    box(m, 20.5, 0.5, 0.47, 0.24, 0.4, 0, 1.05); for (const [x, y] of [[-0.28, -0.1], [0.02, 0.1], [0.3, -0.08]]) stamp(m, 20.5 + x, 0.5 + y, 0.1, (dx, dy) => { const d = Math.hypot(dx, dy); if (d > 0.07) return 0; d > 0.05 ? ret(0.5, 0.6, 0.52, 0.4) : ret(0.45, 0.75, 0.48, 0.14); return 1; });
     [[table, 0.4], [chest], [chest, 0, true], [barrel, 0.36], [column], [statue], [stairs, 0.45, 0.45, 0], [campfire], [crate, 0, 0.34]].forEach(([f, ...a], i) => f(m, 7.5 + i, 0.5, ...a));
     m.lights = [];
     for (let i = 0; i < 3; i++) tree(m, i + 0.5, 0.5, 0.40, 21 + i * 7, [[0.29, 0.38, 0.17], [0.36, 0.40, 0.19], [0.25, 0.35, 0.19]][i]);
     for (let i = 0; i < 3; i++) boulder(m, i + 3.5, 0.5, 0.36, 5 + i * 3);
     box(m, 6.5, 0.5, 0.45, 0.13, 0.25, 0, 1.05);
     for (const u of [-0.3, 0.02, 0.3]) stamp(m, 6.5 + u, 0.5, 0.2, (dx, dy) => { if (Math.abs(dx) > 0.028 || Math.abs(dy) > 0.145) return 0; ret(0.29, 0.32, 0.31, 0.33); return 1; });
-    render(m, 'sprites', { shadow: false, sun: [0.95, 0.9, 0.75] });
+    render(m, 'sprites', { relief: 1.5, sun: [1.0, 0.94, 0.8], amb: [0.42, 0.42, 0.5], net: true });
   },
 
   /* ---------- Carte des Royaumes (page d'accueil) : relief ombré sur parchemin ---------- */
