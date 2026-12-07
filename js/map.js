@@ -39,12 +39,13 @@ const BG_VOID = '#0b0906';
 const TILE_TEX = {
   wall: ['tex-mur', '#5a463a'], floor: ['tex-sol', '#6b5f52'], door: ['tex-sol', '#6b5f52'],
   dooropen: ['tex-sol', '#6b5f52'], water: ['tex-eau', '#1c5674'], forest: ['tex-herbe', '#2c4a18'], road: ['tex-chemin', '#7a5a38'],
-  lava: ['tex-lave', '#a33a0c'], snow: ['tex-neige', '#cfd6df'], sand: ['tex-sable', '#b99a63'], wood: ['tex-bois', '#7d5a38']
+  lava: ['tex-lave', '#a33a0c'], snow: ['tex-neige', '#cfd6df'], sand: ['tex-sable', '#b99a63'], wood: ['tex-bois', '#7d5a38'], cliff: ['tex-roche', '#3a342e']
 };
 /** Objets de décor : position de leur image dans sprites.png. */
 const PROPS = { table: 7, chest: 8, chestopen: 9, barrel: 10, column: 11, statue: 12, stairs: 13, fire: 14, crate: 15, bed: 16, chair: 17, shelf: 18, rug: 19, bench: 20, tomb: 21, bones: 22, log: 23, tent: 24 };
 const WALK_ON = ['stairs', 'fire', 'bed', 'chair', 'rug', 'bones'];      // objets sur lesquels on peut marcher
-const TEX_CELL = 192;                       // pixels par case dans une texture
+const TEX_CELL = 256;                       // pixels par case dans les textures actuelles
+const texCell = (img) => img.naturalWidth / 4 || TEX_CELL;      // lu sur l'image : une ancienne version en cache reste juste
 const SPRITE = 256;                         // côté d'un objet dans sprites.png (3 arbres, 3 rochers, 1 porte)
 
 const _imgs = {};
@@ -56,7 +57,7 @@ function mapImg(file) {
   if (!img) {
     img = _imgs[file] = new Image();
     img.onload = () => { _imgVersion++; renderAll(); };
-    img.src = 'images/' + file;
+    img.src = 'images/' + file + '?v=2';              // ?v= : à changer quand les images sont refaites (sinon l'ancienne reste en cache)
   }
   return img.complete && img.naturalWidth ? img : null;
 }
@@ -113,14 +114,22 @@ function setZoom(z, px = _view.w / 2, py = _view.h / 2) {
   renderAll();
 }
 
-/** Cadre tout le fond de carte dans l'espace laissé libre par les barres. */
+/** Partie à montrer : le fond de carte, ou tout ce qui est dessiné s'il n'y a pas de fond. */
+function mapBox() {
+  if (G.bg !== 'none' || !G.tiles.length) return { x: 0, y: 0, ...BOARD };
+  const xs = G.tiles.map((t) => t.gx), ys = G.tiles.map((t) => t.gy), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) + 1 - x, h: Math.max(...ys) + 1 - y };
+}
+
+/** Cadre la carte dans l'espace laissé libre par les barres. Sur une grande carte sans fond, un joueur voit d'abord son héros. */
 function fitMap() {
   const top = document.querySelector('.maptop').offsetHeight + 6, bottom = document.querySelector('.logpanel').offsetHeight + 6;
   const w = _view.w - 12, h = Math.max(80, _view.h - top - bottom);
-  setZoom(Math.min(w / (BOARD.w * BASE_CELL), h / (BOARD.h * BASE_CELL)));
+  const b = mapBox(), all = Math.min(w / (b.w * BASE_CELL), h / (b.h * BASE_CELL)), me = G.bg === 'none' && all < 0.5 && myTok();
+  setZoom(me ? 0.7 : all);
   const cs = cellSize();
-  G.cam.x = (_view.w - BOARD.w * cs) / 2;
-  G.cam.y = top + (h - BOARD.h * cs) / 2;
+  G.cam.x = _view.w / 2 - (me ? me.gridX + 0.5 : b.x + b.w / 2) * cs;
+  G.cam.y = top + h / 2 - (me ? me.gridY + 0.5 : b.y + b.h / 2) * cs;
   clampCam(); renderAll();
 }
 
@@ -165,18 +174,35 @@ function renderNow() {
   ctx.drawImage(_layer.canvas, 0, 0);
   toWorld(ctx);
   drawWaterShimmer(ctx, cs);
+  drawSky(ctx);
+  drawTraps(ctx, cs);
   drawLights(ctx, cs);
   // le MJ voit quels coffres il a préparés
   if (G.isMJ) G.tiles.forEach((t) => { if (t.c && t.type === 'chest') drawIcon(ctx, t.c.mimic ? '🧰' : '🎁', (t.gx + 0.78) * cs, (t.gy + 0.22) * cs, cs * 0.42, () => renderAll()); });
   if (G.fog && !G.isMJ) drawFog(ctx, cs);
+  drawVignette(ctx);
   drawMoveZone(ctx, cs);
   drawRangeZone(ctx, cs);
   drawAttackCircle(ctx, cs);
   drawCastZone(ctx, cs);
   [...G.tokens].sort((a, b) => !!b.boss - !!a.boss).forEach((t) => { if (!fogHides(t)) drawTok(ctx, t, cs); });      // les boss, plus grands, passent dessous
+  drawNpcBubbles(ctx, cs);
+  updTalkBtn();
   drawTurnHighlight(ctx, cs);
   drawBursts(ctx, cs);
   drawFloats(ctx, cs);
+}
+
+let _vig = null;
+/** Bords de l'écran un peu assombris, comme une lanterne : l'œil va au centre de la carte (sous les jetons). */
+function drawVignette(ctx) {
+  const c = ctx.canvas, k = c.width + 'x' + c.height;
+  if (!_vig || _vig.k !== k) {
+    const g = ctx.createRadialGradient(c.width / 2, c.height / 2, Math.min(c.width, c.height) * 0.38, c.width / 2, c.height / 2, Math.hypot(c.width, c.height) * 0.62);
+    g.addColorStop(0, 'rgba(8,4,0,0)'); g.addColorStop(1, 'rgba(8,4,0,.42)');
+    _vig = { k, g };
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = _vig.g; ctx.fillRect(0, 0, c.width, c.height); ctx.restore();
 }
 
 /** Place l'origine du contexte sur la case (0, 0). */
@@ -252,14 +278,15 @@ function drawTiles(ctx, cs) {
   seen.forEach((t) => { if (t.type === 'forest') drawSprite(ctx, cellRand(t.gx, t.gy, 3), t, cs, 1.45); });   // en dernier : les feuillages débordent
 }
 
-/** Sol d'une case. Sous un objet, on prolonge celui de la case voisine. */
-const groundOf = (t, at) => (PROPS[t.type] ? SIDES.map(([dx, dy]) => at(t.gx + dx, t.gy + dy)).find((k) => /^(floor|road|snow|sand|wood|forest)$/.test(k)) : t.type);
+/** Sol d'une case. Sous un objet (ou un rocher, sans image de fond), on prolonge celui de la case voisine. */
+const groundOf = (t, at) => (PROPS[t.type] || t.type === 'torch' || t.type === 'trap' || (t.type === 'rock' && G.bg === 'none') ? [...SIDES, [-1, -1], [1, -1], [1, 1], [-1, 1]].map(([dx, dy]) => at(t.gx + dx, t.gy + dy)).find((k) => /^(floor|road|snow|sand|wood|grass|forest)$/.test(k)) : t.type);
 
 function drawGround(ctx, t, cs, at) {
   const type = groundOf(t, at), def = TILE_TEX[type];
   if (!def || (NATURE.includes(type) && mapImg(def[0] + '.jpg'))) return;      // rocher : le fond reste visible ; terrain naturel : déjà dessiné
   const x = t.gx * cs, y = t.gy * cs, img = mapImg(def[0] + '.jpg');
-  if (img) ctx.drawImage(img, (t.gx & 3) * TEX_CELL, (t.gy & 3) * TEX_CELL, TEX_CELL, TEX_CELL, x, y, cs, cs);
+  const tc = img && texCell(img);
+  if (img) ctx.drawImage(img, (t.gx & 3) * tc, (t.gy & 3) * tc, tc, tc, x, y, cs, cs);
   else { ctx.fillStyle = def[1]; ctx.fillRect(x, y, cs, cs); }
 }
 
@@ -290,8 +317,8 @@ function inkSides(ctx, t, cs, width, open) {
 /* ---- Terrains naturels : leurs bords sont irréguliers, pas carrés ---- */
 
 /** Du dessous vers le dessus : un terrain passe sous ceux qui le suivent, et sous les sols construits. */
-const NATURE = ['forest', 'sand', 'snow', 'road', 'water', 'lava'];
-const SHORE = { water: [0.85, 0.5], lava: [0.9, 0.35], road: [0.35, 0.3] };      // encre du bord, ombre de la rive
+const NATURE = ['forest', 'sand', 'snow', 'road', 'cliff', 'water', 'lava'];
+const SHORE = { water: [0.85, 0.5], lava: [0.9, 0.35], road: [0.35, 0.3], cliff: [0.95, 0.55] };      // encre du bord, ombre de la rive
 const NAT_RES = 20;                         // pixels du masque par case
 const _nature = {};
 const _bump = Float32Array.from({ length: 4096 }, (_, i) => cellRand(i & 63, i >> 6, 997) / 997);
@@ -306,13 +333,14 @@ function softNoise(x, y) {
 function natureMask(type) {
   const key = tilesSignature(), old = _nature[type];
   if (old && old.key === key) return old;
-  const tiles = new Map(G.tiles.map((t) => [t.gx + ',' + t.gy, t.type])), at = (x, y) => tiles.get(x + ',' + y);
-  const mine = G.tiles.filter((t) => groundOf(t, at) === type);
+  const all = G.tiles.map((t) => (t.type === 'grass' ? { ...t, type: 'forest' } : t));      // l'herbe : le sol de la forêt, sans les arbres
+  const tiles = new Map(all.map((t) => [t.gx + ',' + t.gy, t.type])), at = (x, y) => tiles.get(x + ',' + y);
+  const mine = all.filter((t) => groundOf(t, at) === type);
   if (!mine.length) return (_nature[type] = { key });
   const xs = mine.map((t) => t.gx), ys = mine.map((t) => t.gy), x0 = Math.min(...xs) - 1, y0 = Math.min(...ys) - 1, w = Math.max(...xs) + 2 - x0, h = Math.max(...ys) + 2 - y0;
   const own = new Set(mine.map((t) => t.gx + ',' + t.gy)), rank = NATURE.indexOf(type), field = new Float32Array((w + 2) * (h + 2));
   for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
-    const k = at(x + x0, y + y0), over = k && !PROPS[k] && k !== 'rock' && k !== 'torch' && (!NATURE.includes(k) || NATURE.indexOf(k) > rank);
+    const k = at(x + x0, y + y0), over = k && !PROPS[k] && k !== 'rock' && k !== 'torch' && k !== 'trap' && (!NATURE.includes(k) || NATURE.indexOf(k) > rank);
     field[(y + 1) * (w + 2) + x + 1] = own.has((x + x0) + ',' + (y + y0)) ? 1 : over ? 0.72 : 0;
   }
   const shape = [x0, y0, w, field.join()].join();
@@ -339,7 +367,7 @@ function drawNature(ctx, type, cs, img) {
   if (!m.mask) return;
   if (!m.pic || (m.draft && !G.painting)) {
     m.draft = G.painting;                                 // plus légère tant que le MJ peint
-    const k = Math.min(m.draft ? 64 : TEX_CELL, Math.floor(Math.sqrt((m.draft ? 6e5 : 3e6) / (m.w * m.h)))), c = (m.pic = document.createElement('canvas')).getContext('2d'), f = k / TEX_CELL;
+    const k = Math.min(m.draft ? 64 : TEX_CELL, Math.floor(Math.sqrt((m.draft ? 6e5 : 4.5e6) / (m.w * m.h)))), c = (m.pic = document.createElement('canvas')).getContext('2d'), f = k / texCell(img);
     m.pic.width = m.w * k; m.pic.height = m.h * k;
     const p = c.createPattern(img, 'repeat');
     p.setTransform(new DOMMatrix([f, 0, 0, f, -m.x0 * k, -m.y0 * k]));
@@ -367,6 +395,8 @@ function drawGlint(ctx, type, cs, img, move, light) {
   c.setTransform(d, 0, 0, d, G.cam.x * d - ax, G.cam.y * d - ay);
   c.fillStyle = p; c.fillRect(...box);
   c.globalCompositeOperation = 'destination-in'; c.drawImage(m.mask, ...box);
+  c.globalCompositeOperation = 'destination-out';            // pas de reflet sur les murs et les sols construits
+  G.tiles.forEach((t) => { if (TILE_TEX[t.type] && !NATURE.includes(t.type) && visibleCell(t.gx, t.gy, cs)) c.fillRect(t.gx * cs, t.gy * cs, cs, cs); });
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = light;
@@ -400,17 +430,26 @@ function drawOpenDoor(ctx, t, cs, turned) {
   ctx.restore();
 }
 
+let _propShadow = null;
+/** Ombre ronde des objets, dessinée une seule fois. */
+function propShadow() {
+  if (_propShadow) return _propShadow;
+  const c = _propShadow = document.createElement('canvas'), x = c.getContext('2d');
+  c.width = c.height = 128;
+  const g = x.createRadialGradient(64, 64, 32, 64, 64, 64);
+  g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return c;
+}
+
 /** Objet détouré (arbre, rocher, porte) centré sur sa case, avec son ombre au sol. `turned` : quarts de tour (true = 1). */
 function drawSprite(ctx, index, t, cs, scale, turned) {
   const img = mapImg('sprites.png'), s = cs * scale, cx = t.gx * cs + cs / 2, cy = t.gy * cs + cs / 2;
   ctx.save();
   ctx.translate(cx, cy);
   if (index !== 6 && index !== 13 && index !== 19) {      // ni la porte, ni l'escalier, ni le tapis
-    const r = s * 0.46, g = ctx.createRadialGradient(0, 0, r * 0.5, 0, 0, r);
-    g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.translate(s * 0.07, s * 0.08);
-    ctx.fillStyle = g; ctx.fillRect(-r, -r, 2 * r, 2 * r);
-    ctx.translate(-s * 0.07, -s * 0.08);
+    const r = s * 0.46;
+    ctx.drawImage(propShadow(), s * 0.07 - r, s * 0.08 - r, 2 * r, 2 * r);
   }
   if (turned) ctx.rotate(turned * Math.PI / 2);
   if (img) ctx.drawImage(img, index * SPRITE, 0, SPRITE, SPRITE, -s / 2, -s / 2, s, s);
@@ -487,13 +526,15 @@ function drawTok(ctx, t, cs) {
     ctx.restore();
   }
 
-  // barre de PV
+  // barre de PV (un PNJ n'en montre une que s'il est blessé)
+  if (t.type !== 'npc' || t.hp < t.maxHP) {
   const bw = r * 1.85, bh = Math.max(4, cs * 0.075), bx = cx - bw / 2, by = cy + r * 0.92;
   const ratio = t.maxHP > 0 ? Math.max(0, Math.min(1, t.hp / t.maxHP)) : 0;
   ctx.fillStyle = 'rgba(12,6,2,.9)'; ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
   ctx.fillStyle = ratio > 0.6 ? '#2ecc71' : ratio > 0.3 ? '#e67e22' : '#e74c3c';
   ctx.fillRect(bx, by, bw * ratio, bh);
   ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.fillRect(bx, by, bw * ratio, bh / 3);
+  }
 
   if (t.boss && !dead) drawCenterText(ctx, '★', cx + r * 0.75, cy - r * 0.85, Math.max(10, cs * 0.2), '#ffd700');
 
@@ -683,14 +724,14 @@ function drawTurnHighlight(ctx, cs) {
    ========================================================================== */
 
 const FOG_SIGHT = 7;                          // portée de vue d'un héros, en cases
-const FOG_WALLS = ['wall', 'rock', 'door'];   // bouchent la vue et le passage
+const FOG_WALLS = ['wall', 'rock', 'door', 'cliff'];   // bouchent la vue et le passage
 const LIGHT_RANGE = 5;                        // cases éclairées par une torche dans l'obscurité
 let _fog = { key: '' };
 
-const cellsOf = (test) => new Set(G.tiles.filter((t) => test(t.type)).map((t) => t.gy * WORLD.w + t.gx));
+const cellsOf = (test) => new Set(G.tiles.filter((t) => test(t.type, t)).map((t) => t.gy * WORLD.w + t.gx));
 const sightWalls = () => cellsOf((k) => FOG_WALLS.includes(k));
-/** Cases où un joueur ne peut pas s'arrêter : murs, meubles et lave. */
-const solidCells = () => cellsOf((k) => FOG_WALLS.includes(k) || k === 'lava' || (PROPS[k] && !WALK_ON.includes(k)));
+/** Cases où un joueur ne peut pas s'arrêter : murs, meubles, lave et pièges repérés. */
+const solidCells = () => cellsOf((k, t) => FOG_WALLS.includes(k) || k === 'lava' || (k === 'trap' && trapSeen(t)) || (PROPS[k] && !WALK_ON.includes(k)));
 
 /** Un mur ou une porte fermée sépare-t-il ces deux cases ? */
 function sightBlocked(a, b, walls = sightWalls()) {
@@ -721,15 +762,15 @@ function lookAround(x0, y0, radius, walls, hit) {
 function fogState() {
   const place = `dnd_fog_${G.ses}_${G.mapId || G.bg}`, eyes = G.tokens.filter((t) => t.type === 'player');
   const spots = G.dark ? lightSpots() : [];
-  const key = [place, tilesSignature(), G.dark, spots.join(';'), ...eyes.map((t) => t.gridX + ',' + t.gridY + (nightEyes(t) ? 'n' : ''))].join('|');
+  const far = fogSight(), key = [place, tilesSignature(), far, G.dark, spots.join(';'), ...eyes.map((t) => t.gridX + ',' + t.gridY + (nightEyes(t) ? 'n' : ''))].join('|');
   if (_fog.key === key) return _fog;
 
   const W = WORLD.w, H = WORLD.h, seen = new Uint8Array(W * H);
   const walls = sightWalls(), lit = new Uint8Array(W * H);
   spots.forEach(([x, y]) => lookAround(x, y, LIGHT_RANGE, walls, (i) => { lit[i] = 1; }));
   eyes.forEach((e) => {                       // dans l'obscurité : ses voisins, plus tout ce qui est éclairé au loin
-    const own = !G.dark || nightEyes(e) ? FOG_SIGHT : 1;
-    lookAround(e.gridX, e.gridY, G.dark ? FOG_SIGHT * 2 : FOG_SIGHT, walls, (i, d) => { if (lit[i] || d <= (own + 0.5) ** 2) seen[i] = 1; });
+    const own = !G.dark || nightEyes(e) ? far : 1;
+    lookAround(e.gridX, e.gridY, G.dark ? far * 2 : far, walls, (i, d) => { if (lit[i] || d <= (own + 0.5) ** 2) seen[i] = 1; });
   });
 
   let memory = '';
@@ -765,8 +806,8 @@ function drawFog(ctx, cs) {
   ctx.restore();
 }
 
-/** Monstre que les héros ne voient pas. */
-const isUnseen = (t) => G.fog && t.type === 'monster' && !fogState().seen[t.gridY * WORLD.w + t.gridX];
+/** Monstre ou PNJ que les héros ne voient pas. */
+const isUnseen = (t) => (t.type === 'npc' && t.npc.hid) || (G.fog && (t.type === 'monster' || (t.type === 'npc' && !t.npc.far)) && !fogState().seen[t.gridY * WORLD.w + t.gridX]);
 /** Le même, mais le MJ voit toujours tout. */
 const fogHides = (t) => !G.isMJ && isUnseen(t);
 
@@ -786,7 +827,7 @@ function drawWaterShimmer(ctx, cs) {
 function shimmer(ctx, cs, type, alpha, speed) {
   const img = G.tiles.some((t) => t.type === type && visibleCell(t.gx, t.gy, cs)) && mapImg(TILE_TEX[type][0] + '.jpg');
   if (!img) return;
-  const T = (Date.now() / 1000) * speed, k = cs / TEX_CELL;
+  const T = (Date.now() / 1000) * speed, k = cs / texCell(img);
   drawGlint(ctx, type, cs, img, new DOMMatrix([k, 0, 0, k, Math.sin(T * 0.35) * cs * 0.5 + T * cs * 0.06, Math.cos(T * 0.28) * cs * 0.5]), alpha);
 }
 

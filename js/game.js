@@ -27,7 +27,7 @@
 const G = {
   currentUser: null, isMJ: false, ses: '', sesNm: '', myNm: '', myChar: null,
   chars: {}, tokens: [], tiles: [], tool: 'sel', pTool: 'mv', selCh: null, selTok: null,
-  zoom: 1, cam: { x: 0, y: 0 }, grid: true, bg: 'dungeon', fog: false, dark: false, reach: null, mapId: '',
+  zoom: 1, cam: { x: 0, y: 0 }, grid: true, bg: 'dungeon', fog: false, dark: false, sky: '', reach: null, mapId: '',
   inGame: false,                // vrai tant que la table de jeu est ouverte
   race: null, cls: null, av: '⚔️', avIsImg: false, color: '#c9a84c', wpn: null,
   baseStats: { for: 8, dex: 8, con: 8, int: 8, sag: 8, cha: 8 }, poolLeft: 27,
@@ -218,7 +218,7 @@ async function copyCode(code) {
 function placePlayerToken(ch) {
   if (tokById(ch.id)) return;
   ch.ac = calcAC(ch);
-  const pal = G.tokens.find((t) => t.type === 'player') || { gridX: 2, gridY: 8 }, [x, y] = freeCell(pal.gridX, pal.gridY);
+  const friend = G.tokens.find((t) => t.type === 'player'), pal = friend || { gridX: 2, gridY: 8 }, [x, y] = landing(friend) || freeCell(pal.gridX, pal.gridY);
   const tok = {
     id: ch.id, name: ch.name, avatar: ch.avatar, isImg: ch.isImg, color: ch.color,
     maxHP: ch.maxHP, hp: ch.hp, type: 'player', gridX: x, gridY: y, owner: ch.owner,
@@ -264,7 +264,7 @@ function removeTokens(gone) {
   const id = currentTurnId(), foes = G.initOrd.some((p) => p.isMon);
   G.tokens = G.tokens.filter((t) => !gone(t));
   if (G.selTok && !tokById(G.selTok)) G.selTok = null;
-  if (foes && !G.tokens.some((t) => t.type === 'monster' && t.hp > 0)) { log('🏆 Plus aucun ennemi : le combat est terminé !', 'gld'); return endCombat(); }
+  if (foes && !G.initOrd.some((p) => p.isMon && (tokById(p.id) || {}).hp > 0)) { log('🏆 Plus aucun ennemi en vue : le combat est terminé !', 'gld'); return endCombat(); }
   if (id && !tokById(id)) advanceTurn();
 }
 
@@ -578,7 +578,7 @@ function initVTT() {
   G.mjNotes = notes || '';
 
   if (!_vttBound) { bindVTT(); _vttBound = true; }
-  buildSpawnList(); buildCmPick(); buildAmbience(); buildSpellForm(); renderMaps();
+  buildSpawnList(); buildCmPick(); buildAmbience(); buildSpellForm(); renderMaps(); buildSky(); updAuto();
   setTool('sel'); setPTool('mv'); spawnTab('mon');
   qs('grid-btn').classList.toggle('on', G.grid);
   updBgButtons(); updTurn(); updVoiceUI();
@@ -644,6 +644,9 @@ function refreshList() {
       <div class="pl-main"><div class="pl-name" style="color:#e57368">${esc(m.name)}${m.boss ? ' ★' : ''}</div>
         <div class="pl-sub">CA${m.ac} · ${m.hp}/${m.maxHP}PV</div>
         <div class="hpbar"><i style="width:${pct(m.hp, m.maxHP)}%;background:${hpColor(m.hp, m.maxHP)}"></i></div></div></div>`).join('');
+    html += G.tokens.filter((t) => t.type === 'npc').map((t) => `<div role="button" tabindex="0" class="pl-card npc" onclick="npcEdit(${jsArg(t.id)})">
+      <div class="pl-av">${avHTML(t.avatar, t.isImg)}</div>
+      <div class="pl-main"><div class="pl-name">${esc(t.name)}</div><div class="pl-sub">${esc(t.npc.quest ? 'Quête : ' + t.npc.quest.title : t.npc.role || 'PNJ')}${t.npc.hid ? ' · caché' : ''}</div></div></div>`).join('');
   }
   qs('pllist').innerHTML = html;
 }
@@ -651,6 +654,7 @@ function refreshList() {
 /** Redessine la fiche de droite, sauf si l'utilisateur est en train d'y écrire. */
 function refreshSheet() {
   if (qs('rules-droits').classList.contains('on')) renderRights();
+  refreshNpc();
   const el = document.activeElement;
   if (el && el.closest('.rp') && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
   showChar(); renderSpellsTab(); renderGoldTab();
@@ -698,6 +702,7 @@ function updBgButtons() {
   document.querySelectorAll('.bgb[data-bg]').forEach((b) => b.classList.toggle('on', b.dataset.bg === G.bg));
   qs('fog-btn').classList.toggle('on', G.fog);
   qs('dark-btn').classList.toggle('on', G.dark);
+  updSky();
 }
 
 /** Brouillard de guerre (MJ) : voir js/map.js. */
@@ -720,7 +725,7 @@ function toggleDark() {
 }
 
 /** Porte, coffre ou tente posé sur une case. */
-const usable = (gx, gy) => G.tiles.find((t) => t.gx === gx && t.gy === gy && /^(door|chest|tent)/.test(t.type));
+const usable = (gx, gy) => G.tiles.find((t) => t.gx === gx && t.gy === gy && /^(door|chest|tent|trap)/.test(t.type) && (t.type !== 'trap' || G.isMJ || trapSeen(t)));
 
 /** Retire un objet de décor : le sol voisin reprend sa place. */
 function clearProp(d) {
@@ -785,7 +790,7 @@ function plantTent(t) {
   const solid = solidCells();
   for (let r = 1; r <= 2; r++) for (let y = t.gridY - r; y <= t.gridY + r; y++) for (let x = t.gridX - r; x <= t.gridX + r; x++) {
     const i = G.tiles.findIndex((k) => k.gx === x && k.gy === y);
-    if (!inWorld(x, y) || solid.has(y * WORLD.w + x) || G.tokens.some((k) => k.gridX === x && k.gridY === y) || (i >= 0 && !/^(floor|road|snow|sand|wood)$/.test(G.tiles[i].type)) || sightBlocked(t, { gridX: x, gridY: y })) continue;
+    if (!inWorld(x, y) || solid.has(y * WORLD.w + x) || G.tokens.some((k) => k.gridX === x && k.gridY === y) || (i >= 0 && !/^(floor|road|snow|sand|wood|grass)$/.test(G.tiles[i].type)) || sightBlocked(t, { gridX: x, gridY: y })) continue;
     G.tiles.splice(i < 0 ? G.tiles.length : i, 1, { gx: x, gy: y, type: 'tent' });
     return true;
   }
@@ -832,6 +837,7 @@ function useCell(gx, gy, who, ch) {
   if (!d || (ch && d.type === 'chestopen')) return;
   _cell = [gx, gy];
   if (d.type === 'tent') return openTent();
+  if (d.type === 'trap') return openTrap();
   if (/^chest/.test(d.type) && !ch) { renderChest(); return openModal('modal-cell'); }
   const chest = /^chest/.test(d.type), closed = d.type === 'door' || d.type === 'chest';
   d.type = chest ? (closed ? 'chestopen' : 'chest') : closed ? 'dooropen' : 'door';
@@ -859,9 +865,10 @@ function moveSpeed(ch) {
 const moveLeft = (t) => Math.max(0, moveSpeed(G.chars[t.id]) - (+G.hasActed['mv_' + t.id] || 0));
 
 /** Cases que le jeton peut atteindre ce tour : Map(index de case → distance). Murs, portes fermées et ennemis bloquent. */
-function moveReach(t, max = moveLeft(t)) {
+function moveReach(t, max = moveLeft(t), through = false) {      // `through` : compte les portes fermées et les créatures comme des passages
   const W = WORLD.w, walls = solidCells(), from = t.gridY * W + t.gridX, reach = new Map([[from, 0]]), queue = [from];
-  G.tokens.forEach((k) => { if (k.type === 'monster' && k.hp > 0 && !fogHides(k)) walls.add(k.gridY * W + k.gridX); });
+  if (through) G.tiles.forEach((d) => { if (d.type === 'door') walls.delete(d.gy * W + d.gx); });
+  else G.tokens.forEach((k) => { if (k.hp > 0 && k.type === (t.type === 'monster' ? 'player' : 'monster') && !fogHides(k)) walls.add(k.gridY * W + k.gridX); });      // on ne traverse pas un adversaire
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q], d = reach.get(i) + 1, x = i % W, y = (i - x) / W;
     if (d > max) break;
@@ -902,40 +909,44 @@ function renderMaps() {
 /** Recopie la carte affichée dans sa sauvegarde, si elle en a une. */
 function storeMap() {
   const m = savedMaps().find((x) => x.id === G.mapId);
-  if (m) Object.assign(m, { bg: G.bg, tiles: packTiles(G.tiles), mons: JSON.parse(JSON.stringify(G.tokens.filter((t) => t.type === 'monster' && t.hp > 0))) });
+  if (m) Object.assign(m, { bg: G.bg, fog: G.fog, dark: G.dark, tiles: packTiles(G.tiles), mons: JSON.parse(JSON.stringify(G.tokens.filter((t) => t.type === 'npc' || (t.type === 'monster' && t.hp > 0)))) });
   return !!m;
 }
 
-function saveMap() {
+async function saveMap() {
   const s = accountDB().sessions[G.ses], cur = savedMaps().find((m) => m.id === G.mapId);
-  const name = s && G.isMJ ? (prompt('Nom de la carte ?', cur ? cur.name : 'Carte ' + (savedMaps().length + 1)) || '').trim().slice(0, 40) : '';
+  const name = s && G.isMJ ? ((await askText('Nom de la carte ?', cur ? cur.name : 'Carte ' + (savedMaps().length + 1))) || '').trim().slice(0, 40) : '';
   if (!name) return;
   let m = savedMaps().find((x) => x.name === name);          // même nom = mise à jour
-  if (!m) { m = { id: 'k' + Date.now(), name }; s.maps = [...savedMaps(), m]; }
+  if (!m) { m = { id: floorOf(G.mapId) && !cur ? G.mapId : 'k' + Date.now(), name }; s.maps = [...savedMaps(), m]; }
+  rememberName(m.id);
   G.mapId = m.id;
   storeMap(); commit(); renderMaps();
   notif(`💾 Carte « ${name} » enregistrée.`);
 }
 
 /** Change de carte : l'actuelle est d'abord mise à jour dans sa sauvegarde. */
-function openMap(id) {
+async function openMap(id) {
   const m = savedMaps().find((x) => x.id === id);
   if (!m || !G.isMJ || id === G.mapId) return;
-  if (!storeMap() && (G.tiles.length || G.tokens.some((t) => t.type === 'monster')) && !confirm('La carte actuelle n\'est pas enregistrée et sera perdue. Continuer ?')) return;
+  if (!storeMap() && (G.tiles.length || G.tokens.some((t) => t.type !== 'player')) && !(await askYes('La carte actuelle n\'est pas enregistrée et sera perdue. Continuer ?'))) return;
+  remember(true);
   G.mapId = id; G.bg = m.bg || 'dungeon'; G.selTok = null;
+  if ('fog' in m) { G.fog = !!m.fog; G.dark = !!m.dark; }
   G.tiles = unpackTiles(JSON.parse(JSON.stringify(m.tiles || [])));
   G.tokens = [...G.tokens.filter((t) => t.type === 'player'), ...JSON.parse(JSON.stringify(m.mons || []))];
   G.initOrd = []; G.turnIdx = -1; G.hasActed = {};
+  settleHeroes(!!floorOf(id));
   updTurn(); updBgButtons(); renderMaps();
   log(`🗺 Le groupe arrive : ${m.name}`, 'sy');
   commit(); fitMap();
 }
 
-function deleteMap(id) {
+async function deleteMap(id) {
   const s = accountDB().sessions[G.ses], m = savedMaps().find((x) => x.id === id);
-  if (!m || !G.isMJ || !confirm(`Supprimer la carte « ${m.name} » de la liste ? La carte affichée ne change pas.`)) return;
+  if (!m || !G.isMJ || !(await askYes(`Supprimer la carte « ${m.name} » de la liste ? La carte affichée ne change pas.`))) return;
   s.maps = savedMaps().filter((x) => x.id !== id);
-  if (G.mapId === id) G.mapId = '';
+  if (G.mapId === id && !floorOf(id)) G.mapId = '';
   commit(); renderMaps();
 }
 
@@ -945,15 +956,17 @@ function toggleGrid() {
   renderAll();
 }
 
-function clearMap() {
-  if (!confirm('Effacer toute la carte ?')) return;
+async function clearMap() {
+  if (!(await askYes('Effacer toute la carte ?'))) return;
+  remember();
   G.tiles = [];
   commit();
 }
 
-function clearMonsterTokens() {
-  if (!confirm('Supprimer tous les jetons de monstres ?')) return;
-  removeTokens((t) => t.type !== 'player');
+async function clearMonsterTokens() {
+  if (!(await askYes('Supprimer tous les jetons de monstres ?'))) return;
+  remember(); rememberGone((t) => t.type === 'monster');
+  removeTokens((t) => t.type === 'monster');
   commit();
 }
 
@@ -1072,6 +1085,7 @@ function paintAt(gx, gy) {
   _lastCell = key;
   if (G.tool === 'erase') {
     G.tiles = G.tiles.filter((t) => !(t.gx === gx && t.gy === gy));
+    rememberGone((t) => t.gridX === gx && t.gridY === gy);
     removeTokens((t) => t.gridX === gx && t.gridY === gy);
   } else {
     const t = G.tiles.find((k) => k.gx === gx && k.gy === gy);
@@ -1098,11 +1112,14 @@ function onMapDown(e) {
       if (t) {
         G.dragging = true; G.dragT = t;
         if (t.boss) showBoss(t);
+        if (t.type === 'npc') _tap = { run: () => npcEdit(t.id) };
         if (G.chars[t.id]) { G.selCh = t.id; showChar(); rpTab('char'); renderSpellsTab(); renderGoldTab(); }
       } else if (usable(gx, gy)) _tap = { run: () => useCell(gx, gy, 'Le MJ') };
+      else if (stairsAt(gx, gy)) _tap = { run: () => useStairs(gx, gy) };
       refreshList(); renderAll();
     } else {
       G.painting = true; _lastCell = '';
+      remember();
       paintAt(gx, gy);
     }
     return;
@@ -1115,9 +1132,15 @@ function onMapDown(e) {
     _tap = { run: () => (near ? useCell(gx, gy, me.name, G.myChar) : notif('Approchez-vous d\'abord.')) };
     return;
   }
+  if (!t && me && me.hp > 0 && stairsAt(gx, gy) && tokDist(me, { gridX: gx, gridY: gy }) <= 1) { _tap = { run: () => useStairs(gx, gy, me.name) }; return; }
+  if (t && t.type === 'npc') { _tap = { run: () => talkTo(t.id) }; return; }
   if (G.pTool === 'mv') {
     if (t && me && t.id === me.id) {
       const stuck = condWith(me, 'lock') || condWith(me, 'root');
+      if (stuck && !G.initOrd.length) {                      // hors combat, on peut se libérer en réessayant
+        shakeOff(me); commit();
+        return notif(hasCond(me, stuck.key) ? `⚠ ${stuck.name} : raté, réessayez.` : '✨ Vous êtes libre !');
+      }
       if (stuck) return notif(`⚠ ${stuck.name} : impossible de bouger.`);
       if (me.hp <= 0) return notif('⚠ Vous êtes à terre : il faut vous soigner.');
       if (G.initOrd.length) {
@@ -1144,7 +1167,9 @@ function onMapMove(e) {
   if (!inWorld(gx, gy)) return;
   if (!G.isMJ && (G.walk ? !G.walk.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
   if (G.tokens.some((k) => k !== t && k.guard !== t.id && k.gridX === gx && k.gridY === gy)) return;
-  t.gridX = gx; t.gridY = gy; _dragMoved = true;
+  const trap = !G.isMJ && trapOnWay(t.gridX, t.gridY, gx, gy);
+  t.gridX = trap ? trap.gx : gx; t.gridY = trap ? trap.gy : gy; _dragMoved = true;
+  if (trap) { onMapUp(); return springTrap(t, trap); }
   renderAll();
 }
 
@@ -1162,7 +1187,7 @@ function onMapUp() {
       updTurn();
     }
     G.dragging = false; G.dragT = null; G.reach = G.walk = null;
-    if (t && _dragMoved) { callGuards(t); log(`${t.name} se déplace.`, 'mv'); commit(); }
+    if (t && _dragMoved) { callGuards(t); if (!G.isMJ) spotTraps(t); log(`${t.name} se déplace.`, 'mv'); commit(); }
   }
 }
 
@@ -1200,6 +1225,7 @@ function openTpop(id, x, y) {
     if (may('cond')) html += '<div class="tp-lbl">États</div><div class="tp-cond">' + CONDITIONS.map((c) =>
       `<button class="${(t.cond || []).includes(c.key) ? 'on' : ''}" title="${c.name} : ${esc(c.txt)}" aria-label="${c.name}" onclick="toggleCond('${c.key}')">${c.key}</button>`).join('') + '</div>';
     html += '<div class="tp-btns">';
+    if (t.type === 'npc') html += '<button onclick="const id = _popId; closeTpop(); npcEdit(id)">📝 Modifier le PNJ</button>';
     if (t.boss) html += `<button onclick="showBoss(tokById(_popId))">★ Fiche Boss</button>`;
     if (G.isMJ && t.type === 'monster') html += '<button onclick="mjAttack(_popId); closeTpop()">⚔ Attaque MJ</button>';
     if (G.isMJ && bossPower(t)) html += `<button onclick="mjAim(_popId); closeTpop()" ${t.spent ? 'disabled title="En recharge"' : ''}>✨ ${esc(bossPower(t).name)}</button>`;
@@ -1381,12 +1407,24 @@ function spawnTab(tab) {
 
 function spawnMon(i) { spawn(MONSTERS_PRESET[i]); }
 
+/** Case libre au centre de ce que le MJ regarde. */
+function viewCell() {
+  const mid = (v, cam, max) => Math.max(0, Math.min(max - 1, Math.floor((v / 2 - cam) / cellSize())));
+  return freeCell(mid(_view.w, G.cam.x, WORLD.w), mid(_view.h, G.cam.y, WORLD.h));
+}
+
 /** Invoque une créature : nom numéroté, case `at`, sinon case libre au centre de ce que le MJ regarde. */
 function spawn(m, at) {
+  const tok = addMonster(m, at || viewCell());
+  log(`${tok.name} apparaît !${m.boss ? ` ★ BOSS (${m.hp} PV CA${m.ac})` : ''}`, 'sy', isUnseen(tok));
+  joinFight(tok);
+  commit();
+}
+
+/** Pose le jeton d'une créature, sans l'annoncer. */
+function addMonster(m, [x, y]) {
   let name = m.name;
   for (let n = 2; G.tokens.some((t) => t.name === name); n++) name = `${m.name} ${n}`;
-  const mid = (v, cam, max) => Math.max(0, Math.min(max - 1, Math.floor((v / 2 - cam) / cellSize())));
-  const [x, y] = at || freeCell(mid(_view.w, G.cam.x, WORLD.w), mid(_view.h, G.cam.y, WORLD.h));
   const tok = {
     id: 'm' + Date.now() + Math.random(), name, avatar: m.avatar, isImg: !!m.isImg,
     color: m.boss ? '#5a0000' : '#8b0000', maxHP: m.hp, hp: m.hp, ac: m.ac, type: 'monster',
@@ -1394,9 +1432,7 @@ function spawn(m, at) {
     atk: m.attackBonus, cr: m.cr, boss: !!m.boss, bossDesc: m.bossDesc || ''
   };
   G.tokens.push(tok);
-  log(`${name} apparaît !${m.boss ? ` ★ BOSS (${m.hp} PV CA${m.ac})` : ''}`, 'sy', isUnseen(tok));
-  joinFight(tok);
-  commit();
+  return tok;
 }
 
 /** Grille d'images de la fenêtre « Créer une Créature ». */
@@ -1537,7 +1573,7 @@ function awardXp(m) {
 function defeat(tgt) {
   log(`💀 ${tgt.name} ${tgt.type === 'monster' ? 'est vaincu' : 'tombe à terre'} !`, 'atk');
   if (tgt.type !== 'monster' && !tgt.guard) return;
-  if (!tgt.guard) awardXp(tgt);
+  if (!tgt.guard) { awardXp(tgt); npcKill(tgt); }
   setTimeout(() => {
     const t = tokById(tgt.id);
     if (!G.inGame || !t || t.hp > 0) return;                              // soigné entre-temps
@@ -1619,7 +1655,8 @@ function joinFight(t) {
 
 /** Initiative de chaque jeton vivant, tri décroissant. */
 function rollInitiative() {
-  const list = G.tokens.filter((t) => (t.hp > 0 || (t.type === 'player' && !isDead(t))) && !t.guard).map(rollInit);      // un garde agit avec son héros
+  const near = G.tokens.some((t) => t.type === 'monster' && t.hp > 0 && !isUnseen(t));      // dans le brouillard, seuls les monstres que les héros voient se battent
+  const list = G.tokens.filter((t) => (t.hp > 0 || (t.type === 'player' && !isDead(t))) && !t.guard && t.type !== 'npc' && !(near && t.type === 'monster' && isUnseen(t))).map(rollInit);      // un garde agit avec son héros
   const up = (p) => tokById(p.id).hp > 0;
   if (!list.some(up)) return notif('Aucun combattant sur la carte.');
   list.sort((a, b) => b.roll - a.roll || (a.isMon ? 1 : 0) - (b.isMon ? 1 : 0));
@@ -1631,9 +1668,10 @@ function rollInitiative() {
 
 /** Passe au combattant suivant en sautant les morts et les absents. */
 function advanceTurn() {
-  const n = G.initOrd.length;
-  if (!n) return;
+  if (!G.initOrd.length) return;
   shakeOff(tokById(currentTurnId()));
+  if (G.fog) G.tokens.filter((t) => t.type === 'monster' && t.hp > 0 && !isUnseen(t)).forEach(joinFight);      // monstres découverts pendant le combat
+  const n = G.initOrd.length;
   let round = +G.hasActed.round || 1;
   for (let i = 0; i < n; i++) {
     G.turnIdx = (G.turnIdx + 1) % n;
@@ -1682,6 +1720,7 @@ function updTurn() {
   const id = currentTurnId();
   const t = id && tokById(id);
   const bar = qs('turn-bar');
+  autoFoe();
   const alive = t ? G.initOrd.map((p) => tokById(p.id)).filter((k) => k && k.hp > 0 && !fogHides(k)) : [];
   qs('init-strip').innerHTML = alive.map((k) => `<span class="is${k.id === id ? ' on' : ''}${k.type === 'monster' ? ' mon' : ''}" title="${esc(k.name)}">${avHTML(k.avatar, k.isImg)}</span>`).join('');
   if (!t) {
@@ -1697,6 +1736,7 @@ function updTurn() {
   qs('tb-dash').style.display = mine && !stuck && !G.hasActed[id] ? '' : 'none';
   qs('tb-atk').style.display = !stuck && ((mine && !acted) || foe) ? '' : 'none';
   qs('tb-end').style.display = mine || G.isMJ ? '' : 'none';
+  qs('tb-auto').style.display = foe && !_auto ? '' : 'none';
   qs('turndisp').textContent = `⚡ Tour: ${name} · manche ${+G.hasActed.round || 1}`;
   qs('turn-status').textContent = mine ? '⚡ Votre tour !' : 'Tour : ' + name;
 }
@@ -1773,8 +1813,8 @@ function levelUp(id) {
 }
 
 /** Bouton « XP » (MJ, ou joueurs s'il l'autorise) : récompense libre, pour une quête par exemple. */
-function rewardXp(id) {
-  const ch = G.chars[id], n = canEdit(ch) && allowed('xp') ? parseInt(prompt(`Expérience pour ${ch.name} ?`, '100'), 10) : 0;
+async function rewardXp(id) {
+  const ch = G.chars[id], n = canEdit(ch) && allowed('xp') ? parseInt(await askText(`Expérience pour ${ch.name} ?`, '100'), 10) : 0;
   if (!(n > 0)) return;
   log(`✨ ${ch.name} gagne ${n} XP`, 'gld');
   giveXp(ch, n);
@@ -1805,10 +1845,10 @@ function loot(ch, inside) {
   persist(); showChar(); renderGoldTab();
 }
 
-function hurtAll() {
-  const v = parseInt(prompt('Dégâts à tous ?', '5'), 10);
+async function hurtAll() {
+  const v = parseInt(await askText('Dégâts à tous ?', '5'), 10);
   if (!v || v < 0) return;
-  G.tokens.forEach((t) => { if (t.hp > 0) applyHp(t, -v); });
+  G.tokens.forEach((t) => { if (t.hp > 0 && t.type !== 'npc') applyHp(t, -v); });
   persist(); showChar();
 }
 
@@ -1918,6 +1958,7 @@ function showChar() {
     ${abilitiesOf(ch).length ? `<div class="lp-h">Capacités</div>${abilitiesOf(ch).map((a) => `<div class="sp-item"><span>${ico(a.icon)} <span class="sp-txt">${esc(a.name)}<small>${esc(a.txt)} ${usesLeft(ch, a)}/${a.uses || 1} par repos ${a.per}</small></span></span>
       ${edit ? `<button class="btn-sm" ${usesLeft(ch, a) ? '' : 'disabled'} onclick="useAbility(${jsArg(ch.id)},${jsArg(a.name)})">Utiliser</button>` : ''}</div>`).join('')}` : ''}
     ${slots ? `<div class="lp-h">Emplacements de sorts</div>${slots}` : ''}
+    ${questList(ch)}
     <div class="lp-h">Notes</div>
     <textarea class="inp" rows="4" ${edit ? '' : 'disabled'} onchange="saveCharNotes(${jsArg(ch.id)}, this.value)">${esc(ch.notes || '')}</textarea>
     <div class="cs-foot">${esc(ch.bg || '')}</div>`;
@@ -2157,8 +2198,8 @@ function castAt(tgt, gx, gy) {
   if (ch && src && tokDist(src, cell) > range) return notif(`⚠ Trop loin : portée ${range} case${range > 1 ? 's' : ''}.`);
   const walls = sightWalls();
   if (src && sightBlocked(src, cell, walls)) return notif('⚠ Un obstacle est sur le chemin.');
-  const targets = fx.area ? G.tokens.filter((t) => tokDist(t, cell) <= fx.area && (t.type === 'player') === help && (help || t.hp > 0) && !sightBlocked(cell, t, walls))
-    : tgt && (help || tgt.hp > 0) ? [tgt] : [];
+  const targets = fx.area ? G.tokens.filter((t) => tokDist(t, cell) <= fx.area && t.type === (help ? 'player' : 'monster') && (help || t.hp > 0) && !sightBlocked(cell, t, walls))
+    : tgt && (help || (tgt.hp > 0 && tgt.type !== 'npc')) ? [tgt] : [];
   G.cast = null;
   renderAll();
   if (!ch || !targets.length || ch.mp < cost) return notif('Sort annulé : aucune cible à cet endroit.');
@@ -2321,7 +2362,7 @@ function itemEffect(name) {
 const useOf = (name) => (Object.prototype.hasOwnProperty.call(ITEM_USES, name) ? ITEM_USES[name] : null);
 
 /** Utilise un outil ou un service d'auberge (ITEM_USES dans data.js). Renvoie true si l'effet a eu lieu. */
-function applyUse(ch, name) {
+function applyUse(ch, name, page) {      // `page` : texte déjà écrit, pour un objet qui sert à écrire
   const u = useOf(name), t = tokById(ch.id), no = (msg) => { notif(msg); return false; };
   if (t && t.ds && t.ds[1] >= 3) return no('☠ Ce personnage est mort.');
   if (ch.hp <= 0 && !u.heal && !u.sleep) return no('⚠ Ce personnage est à terre.');
@@ -2350,7 +2391,11 @@ function applyUse(ch, name) {
     log(`🐎 ${ch.name} ${ch.mount ? 'monte en selle' : 'descend de cheval'}.`, 'sy');
   }
   if (u.write) {
-    const page = (prompt('Que voulez-vous écrire ?') || '').trim().slice(0, 1000);
+    if (page === undefined) {                                 // on demande le texte, puis l'objet est utilisé avec
+      askText('Que voulez-vous écrire ?').then((p) => { const i = (ch.inventory || []).indexOf(name); if (p && p.trim() && i >= 0) drinkItem(ch.id, i, p); });
+      return false;
+    }
+    page = String(page).trim().slice(0, 1000);
     if (!page) return false;
     ch.notes = (ch.notes ? ch.notes + '\n' : '') + '📖 ' + page;
     notif('📖 Page ajoutée à vos notes.');
@@ -2388,12 +2433,12 @@ function nightFall() {
   setTimeout(() => el.remove(), 2600);
 }
 
-function drinkItem(id, i) {
+function drinkItem(id, i, page) {
   const ch = G.chars[id], name = ch && (ch.inventory || [])[i], fx = name && itemEffect(name), t = tokById(id);
   if (!fx || !canEdit(ch)) return;
   if (isDead(t)) return notif('☠ Ce personnage est mort.');
   if (useOf(name)) {
-    if (!applyUse(ch, name)) return;
+    if (!applyUse(ch, name, page)) return;
     if (!fx.keep) ch.inventory.splice(ch.inventory.indexOf(name), 1);
     persist(); updTurn(); showChar();
     return renderGoldTab();
@@ -2565,8 +2610,8 @@ function mjCastSpell(i) {
   castDamage(s.dmg, s.name);
 }
 
-function deleteMJSpell(i) {
-  if (!confirm('Supprimer ce sort de la session ?')) return;
+async function deleteMJSpell(i) {
+  if (!(await askYes('Supprimer ce sort de la session ?'))) return;
   const [{ name }] = G.customSpells.splice(i, 1);
   Object.values(G.chars).forEach((c) => { if (Array.isArray(c.spells) && !(SPELLS[c.cls] || []).includes(name)) c.spells = c.spells.filter((n) => n !== name); });
   syncCharsToAccounts();
@@ -2609,9 +2654,10 @@ function addJournal() {
   renderJournal();
 }
 
-function delJournal(id) {
+async function delJournal(id) {
+  if (!(await askYes('Supprimer ce récit du journal ?'))) return;
   const db = _dbCache || readLocalDB(), s = db.sessions[G.ses];
-  if (!s || !confirm('Supprimer ce récit du journal ?')) return;
+  if (!s) return;
   s.journal = (s.journal || []).filter((e) => e.id !== id);
   saveDB(db); renderJournal();
 }
@@ -2815,87 +2861,7 @@ function setAmbVol(v) {
 }
 
 
-/* ==========================================================================
-   11. ASSISTANT IA (base de connaissances à mots-clés, sans modèle)
-   ========================================================================== */
-
-const AI_DEFAULT = 'Essayez: classe, race, sort, combat, stat, mort, or, portée, vocal, initiative, ou le nom d\'une race/classe !';
-
-const AI_KB = [
-  ['classe', () => 'Classes : ' + Object.keys(CLASSES).join(', ') + '. Citez-en une pour la détailler.'],
-  ['race', () => 'Races : ' + Object.keys(RACES).join(', ') + '. Citez-en une pour la détailler.'],
-  ['sort', () => 'Les lanceurs de sorts ont 3 niveaux d\'emplacements (4/3/2 au niveau 1). Stat de sort : INT (Mage, Artificier), SAG (Clerc, Druide, Rôdeur, Sanguin), CHA (Paladin, Barde, Ensorceleur, Occultiste). L\'Occultiste récupère ses emplacements au repos court.'],
-  ['combat', () => 'Le MJ lance l\'initiative. À votre tour : 1 action + 1 déplacement. Cliquez sur un ennemi à portée pour l\'attaquer. 20 naturel = critique (dés doublés), 1 naturel = fumble.'],
-  ['stat', () => 'FOR (puissance), DEX (agilité), CON (endurance), INT (savoir), SAG (perception), CHA (présence). Modificateur = ⌊(stat − 10) ÷ 2⌋.'],
-  ['mort', () => 'À 0 PV : jets de mort D20. 10+ = succès, moins = échec. 3 succès = stabilisé, 3 échecs = mort. 20 = 1 PV, 1 = 2 échecs.'],
-  ['or', () => '1 platine = 10 or = 100 argent = 1000 cuivre. Achetez à la boutique (🏪).'],
-  ['portée', () => 'Portées en cases : mêlée 1, lance/fouet 2, arbalète 5, arc/bâton 7, rayon magique/boule de feu 9.'],
-  ['vocal', () => 'Cliquez sur 🎙 Rejoindre le vocal en haut de la carte et autorisez le micro. Les autres participants vous entendent après une dizaine de secondes de mise en relation.'],
-  ['initiative', () => 'Initiative = D20 + modificateur de DEX, ordre décroissant. Le MJ la lance, puis « Suivant » ou la touche N passe au tour suivant.'],
-  ['avantage', () => 'Avantage : 2D20, on garde le plus haut. Désavantage : on garde le plus bas. Ils s\'annulent. Utilisez le dé personnalisé.'],
-  ['compétence', () => 'FOR : Athlétisme. DEX : Acrobaties, Escamotage, Discrétion. INT : Arcanes, Histoire, Investigation, Nature, Religion. SAG : Dressage, Perspicacité, Médecine, Perception, Survie. CHA : Tromperie, Intimidation, Représentation, Persuasion.'],
-  ['armure', () => 'CA : sans armure 10+DEX, cuir 11+DEX, cuir clouté 12+DEX, cotte de mailles 16, plastron 17, armure complète 18, bouclier +2. Achetez-la, puis « Équiper » dans l\'onglet 💰.'],
-  ['repos', () => 'Repos court (1 h) : dés de vie. Repos long (8 h) : tous les PV, moitié des dés de vie, tous les emplacements.'],
-  ['critique', () => '20 naturel : touche toujours et double les dés de dégâts. 1 naturel : fumble, l\'attaque rate.'],
-  ['boss', () => 'Les boss (Vampire, Liche, Dragon Rouge, Aboleth) se trouvent dans l\'onglet ★ Boss du MJ. Un clic ouvre leur fiche détaillée.'],
-  ['monstre', () => 'Le MJ invoque des monstres depuis « Invoquer Créature », ou crée les siens avec « + Créer Custom ».'],
-  ['magasin', () => 'La boutique (🏪) propose Auberge, Équipement, Magie, Armurier et Alchimiste. Prix en po, pa ou pc.'],
-  ['ambiance', () => 'Six ambiances sonores : Donjon, Taverne, Combat, Forêt, Mystère, Calme. Elles sont locales à chaque joueur.'],
-  ['map', () => 'Le MJ peint la carte (murs, sols, portes, eau, forêt, chemin, roche) et choisit un fond. Zoom et grille dans la barre du haut.'],
-  ['niveau', () => 'Chaque monstre vaincu donne de l\'expérience, partagée entre les héros. Le niveau monte tout seul : 300 XP pour le niveau 2, 900 pour le 3, 2700 pour le 4, 6500 pour le 5.'],
-  ['brouillard', () => 'Le MJ active « Brouillard de guerre » dans ses outils : les joueurs ne voient que ce qui entoure leurs personnages. Les murs et les portes qu\'il dessine bouchent la vue.'],
-  ['porte', () => 'Touchez une porte à côté de votre personnage pour l\'ouvrir ou la fermer. Fermée, elle bloque la vue et le passage.'],
-  ['torche', () => 'Quand le MJ active « Obscurité », allumez une torche ou une lanterne depuis l\'onglet 💰. Les races avec « Vision » voient dans le noir.'],
-  ['déplace', () => 'En combat, vous bougez à votre tour sur les cases vertes : 6 cases en général. « Sprint » double la distance contre votre action.'],
-  ['état', () => 'États : ' + CONDITIONS.map((c) => c.name).join(', ') + '. Effets détaillés dans 📜 Règles, onglet Conditions.'],
-  ['tour', () => 'À votre tour, déplacez-vous puis attaquez (une action), et terminez avec « ✓ Fin de Tour ».'],
-  ['mj', () => 'Le Maître du Jeu crée la session, peint la carte, invoque les monstres, lance l\'initiative et peut créer des sorts pour tous.'],
-  ['aide', () => AI_DEFAULT],
-  ['point buy', () => '27 points à répartir, stats de 8 à 15 : 9→1, 10→2, 11→3, 12→4, 13→5, 14→7, 15→9 points. Les bonus raciaux s\'ajoutent ensuite.']
-];
-
-/** Minuscules, sans accents ni ponctuation, entouré d'espaces : permet de chercher des mots entiers. */
-const aiWords = (t) => ' ' + t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
-
-/** Le mot (ou l'expression) figure-t-il dans la question, au singulier ou au pluriel ? */
-function aiHas(q, term) {
-  const t = aiWords(term).trim();
-  return !!t && ['', 's', 'x'].some((end) => q.includes(' ' + t + end + ' '));
-}
-
-function aiAnswer(question) {
-  const q = aiWords(question);
-  const longest = (names) => names.filter((n) => aiHas(q, n)).sort((a, b) => b.length - a.length)[0];   // « Semi-Orc » avant « Orc »
-  const spell = (G.customSpells || []).find((s) => aiHas(q, s.name));
-  if (spell) return `${spell.icon} ${spell.name} (niv.${spell.level}, ${spell.school}): ${spell.desc}`;
-  const cls = longest(Object.keys(CLASSES));
-  if (cls) { const c = CLASSES[cls]; return `${c.icon} ${cls} (D${c.hitDie}, ${c.startGold}po): ${c.desc}`; }
-  const race = longest(Object.keys(RACES));
-  if (race) { const r = RACES[race]; return `${r.icon} ${race}: ${bonusText(r.bonus)} ${r.desc}`; }
-  const entry = AI_KB.find(([key]) => aiHas(q, key));
-  return entry ? entry[1]() : AI_DEFAULT;
-}
-
-function aiAdd(text, me) {
-  const box = qs('ai-log');
-  const d = document.createElement('div');
-  d.className = 'ai-msg' + (me ? ' me' : '');
-  d.textContent = text;
-  box.appendChild(d);
-  box.scrollTop = box.scrollHeight;
-}
-
-function aiWelcome() {
-  if (!qs('ai-log').children.length) aiAdd('Salutations, aventurier ! Je suis votre guide draconique. Posez-moi vos questions sur les règles, les races, les classes, ou demandez des conseils de jeu !', false);
-}
-
-function aiSend() {
-  const inp = qs('ai-input'), q = inp.value.trim();
-  if (!q) return;
-  aiAdd(q, true);
-  inp.value = '';
-  setTimeout(() => aiAdd(aiAnswer(q), false), 350);
-}
+/* 11. ASSISTANT : voir js/guide.js */
 
 
 /* ==========================================================================

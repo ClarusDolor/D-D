@@ -203,6 +203,8 @@
       <!-- Outils du MJ -->
       <div id="mjtools">
         <button class="btn-sm wide" onclick="openRules('droits')" title="Or, XP, niveau, soins, boutique…">⚖ Droits des joueurs</button>
+        <button class="btn-sm wide" onclick="npcEdit()" title="Personnage avec qui les héros peuvent parler">🎭 Créer un PNJ</button>
+        <button class="btn-sm wide" onclick="openGen()" title="Donjon, grotte ou forêt, avec décor, coffres et monstres">🎲 Carte au hasard</button>
         <h4 class="lp-h">Outils Carte</h4>
         <div class="tool-grid" id="tool-grid">
           <button class="tbtn on" data-tool="sel"   onclick="setTool('sel')">↖ Sélect.</button>
@@ -211,14 +213,18 @@
           <button class="tbtn" data-tool="door"  onclick="setTool('door')">🚪 Porte</button>
           <button class="tbtn" data-tool="water" onclick="setTool('water')">〰 Eau</button>
           <button class="tbtn" data-tool="forest" onclick="setTool('forest')">🌲 Forêt</button>
+          <button class="tbtn" data-tool="grass" onclick="setTool('grass')">🌿 Herbe</button>
           <button class="tbtn" data-tool="road"  onclick="setTool('road')">— Chemin</button>
           <button class="tbtn" data-tool="rock"  onclick="setTool('rock')">🪨 Roche</button>
+          <button class="tbtn" data-tool="cliff" onclick="setTool('cliff')" title="Mur de grotte">⛰ Paroi</button>
           <button class="tbtn" data-tool="torch" onclick="setTool('torch')">🔥 Torche</button>
           <button class="tbtn" data-tool="wood"  onclick="setTool('wood')">🟫 Plancher</button>
           <button class="tbtn" data-tool="sand"  onclick="setTool('sand')">🏜 Sable</button>
           <button class="tbtn" data-tool="snow"  onclick="setTool('snow')">❄ Neige</button>
           <button class="tbtn" data-tool="lava"  onclick="setTool('lava')" title="Les joueurs ne peuvent pas la traverser">🌋 Lave</button>
+          <button class="tbtn" data-tool="trap"  onclick="setTool('trap')" title="Invisible pour les joueurs">⚠ Piège</button>
           <button class="tbtn" data-tool="erase" onclick="setTool('erase')">✕ Gomme</button>
+          <button class="tbtn" onclick="undoMap()" title="Ctrl + Z">↶ Annuler</button>
           <button class="tbtn" onclick="clearMap()">🗑 Effacer</button>
         </div>
 
@@ -261,6 +267,10 @@
           <button class="bgb span2" id="dark-btn" onclick="toggleDark()" title="Il faut une torche, ou une race qui voit dans le noir">🌙 Obscurité</button>
         </div>
 
+        <h4 class="lp-h">Heure et météo</h4>
+        <div class="bg-row" id="sky-hours"></div>
+        <div class="bg-row sky-row" id="sky-weather"></div>
+
         <h4 class="lp-h">Cartes enregistrées</h4>
         <div id="map-list"></div>
         <button class="btn-sm wide" onclick="saveMap()" title="Décor, murs et monstres">💾 Enregistrer cette carte</button>
@@ -282,6 +292,7 @@
           <button class="tbtn" onclick="shortRest()" title="Quelques PV et les capacités « repos court »">☕ Repos court</button>
           <button class="tbtn" onclick="longRest()" title="PV, mana et emplacements de sorts au maximum">🏕 Repos long</button>
           <button class="tbtn" onclick="endCombat()">🕊 Fin combat</button>
+          <button class="tbtn span2" id="auto-btn" onclick="toggleAuto()" title="Chaque monstre avance et attaque à son tour">👹 Monstres automatiques</button>
         </div>
 
         <h4 class="lp-h">🎵 Sons d'Ambiance</h4>
@@ -338,6 +349,7 @@
   <!-- ===== Zone carte ===== -->
   <main id="maparea">
     <canvas id="mc" aria-label="Carte de jeu"></canvas>
+    <div id="sky" aria-hidden="true"></div>
 
     <div class="maptop">
       <span id="bgbar-top" class="bgbar">
@@ -376,11 +388,14 @@
       <span class="turndisp" id="turndisp"></span>
     </div>
 
+    <button class="btn-main" id="npc-btn" style="display:none" onclick="talkTo(_talkId)"></button>
+
     <div class="turn-bar" id="turn-bar" style="display:none">
       <div class="init-strip" id="init-strip" aria-label="Ordre du combat"></div>
       <span id="tb-name"></span>
       <span class="tb-txt" id="tb-txt"></span>
       <button class="zbtn" id="tb-atk" onclick="turnBarAttack()">⚔ Attaquer</button>
+      <button class="zbtn" id="tb-auto" onclick="playFoe()" title="Le monstre avance et attaque tout seul">▶ Jouer son tour</button>
       <button class="zbtn" id="tb-dash" onclick="dash()" title="Utilise votre action pour vous déplacer une deuxième fois">💨 Sprint</button>
       <button class="zbtn" id="tb-end" onclick="endTurn()">✓ Fin de Tour</button>
     </div>
@@ -453,7 +468,7 @@
     <div class="rp-panel ai-panel" id="rp-ai">
       <div class="ai-log" id="ai-log"></div>
       <div class="ai-form">
-        <textarea class="inp" id="ai-input" rows="2" placeholder="Votre question…"></textarea>
+        <textarea class="inp" id="ai-input" rows="2" placeholder="Que voulez-vous tenter ?" aria-label="Votre question au guide" maxlength="300"></textarea>
         <button class="btn-sm" onclick="aiSend()">Envoyer</button>
       </div>
     </div>
@@ -539,6 +554,20 @@
 <div class="modal" id="modal-cell">
   <div class="modal-box"><h3></h3><div id="cell-box"></div>
     <button class="btn-sm wide" onclick="closeModal('modal-cell')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- PNJ : dialogue et création (contenu écrit par pnj.js) ---- -->
+<div class="modal" id="modal-npc">
+  <div class="modal-box"><h3></h3><div id="npc-box"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-npc')">Au revoir</button>
+  </div>
+</div>
+<div class="modal" id="modal-npc-edit">
+  <div class="modal-box wide"><h3></h3><div id="npc-form"></div>
+    <button class="btn-main" onclick="saveNpc()">Enregistrer</button>
+    <button class="btn-sm wide danger" id="npc-del" onclick="deleteNpc()">Supprimer ce PNJ</button>
+    <button class="btn-sm wide" onclick="closeModal('modal-npc-edit')">Annuler</button>
   </div>
 </div>
 
@@ -755,9 +784,17 @@
 <script src="js/icones.js"></script>
 <script src="js/des.js"></script>
 <script src="js/data.js"></script>
+<script src="js/dialogue.js"></script>
 <script src="js/db.js"></script>
 <script src="js/map.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/game.js"></script>
+<script src="js/pnj.js"></script>
+<script src="js/guide.js"></script>
+<script src="js/cartes.js"></script>
+<script src="js/village.js"></script>
+<script src="js/pieges.js"></script>
+<script src="js/ciel.js"></script>
+<script src="js/mj.js"></script>
 </body>
 </html>

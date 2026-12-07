@@ -146,6 +146,149 @@ const M = {
   }
 };
 
+/* ==========================================================================
+   Matières des tuiles de la carte (4 × 4 cases répétables, 256 px par case).
+   Bruit plus doux que fbm : interpolation quintique et une octave sur deux
+   en diagonale, ce qui efface l'aspect « pixels carrés ». Toujours périodique.
+   ========================================================================== */
+function vq(x, y, p, s) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10), uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+  const xa = mod(x0, p), xb = mod(x0 + 1, p), ya = mod(y0, p), yb = mod(y0 + 1, p);
+  return mix(mix(hash(xa, ya, s), hash(xb, ya, s), ux), mix(hash(xa, yb, s), hash(xb, yb, s), ux), uy);
+}
+/** Comme fbm, sans grille visible. Les entrées doivent rester des multiples entiers de x et y. */
+function nz(x, y, f, oct, s) {
+  let v = 0, a = 0.5, n = 0;
+  for (let i = 0; i < oct; i++) {
+    const p = PER * f;
+    v += a * (i & 1 ? vq((x + y) * f * 0.5, (y - x) * f * 0.5 + 0.37, Math.max(1, Math.round(p * 0.5)), s + i * 17) : vq(x * f, y * f, p, s + i * 17));
+    n += a; a *= 0.5; f *= 2;
+  }
+  return v / n;
+}
+const lerp3 = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const ret3 = (h, c, k = 1) => ret(h, c[0], c[1], c[2], k);
+
+const T = {
+  /** Mur vu de dessus : gros blocs de pierre taillée, longueurs variées, arêtes usées et ébréchées. */
+  mur(x, y) {
+    const row = Math.floor(y * 3), ry = mod(row, 12), K = 1.5, lx = x * K + hash(1, ry, 401) * 6, c = Math.floor(lx);
+    const jit = (i) => 0.36 * (hash(mod(i, 6), ry, 402) - 0.5);
+    let cc = c, a = c + jit(c);
+    if (lx < a) { cc = c - 1; a = cc + jit(cc); }
+    const b = cc + 1 + jit(cc + 1), id = hash(mod(cc, 6), ry, 403), id2 = hash(mod(cc, 6), ry, 404);
+    const rough = (nz(x, y, 6, 3, 405) - 0.5) * 0.05 + (nz(x, y, 24, 2, 406) - 0.5) * 0.014;
+    const d = Math.min((lx - a) / K, (b - lx) / K, y - row / 3, (row + 1) / 3 - y) + rough;
+    const chip = sstep(0.6, 0.72, nz(x, y, 4, 3, 407)) * (1 - sstep(0.015, 0.08, d));
+    const bevel = sstep(0, 0.06, d) * (1 - 0.85 * chip), surf = nz(x + id * 3, y, 3, 5, 408), pw = worley(x, y, 12, 409), pit = sstep(0.1, 0.04, pw[0]) * (pw[2] > 0.85 ? 1 : 0);
+    const stone = lerp3(lerp3([0.40, 0.40, 0.40], [0.49, 0.43, 0.36], id), [0.29, 0.27, 0.25], id2 * 0.55);      // plus sombre que le sol : le mur se lit tout de suite
+    const soot = sstep(0.55, 0.78, nz(x, y, 0.75, 3, 410)) * 0.4, moss = sstep(0.68, 0.8, nz(x, y, 1, 4, 411)) * (1 - sstep(0.02, 0.12, d));
+    const col = lerp3(lerp3([0.22, 0.2, 0.18], stone, sstep(0, 0.025, d)), [0.3, 0.36, 0.18], moss * 0.8);
+    return ret3(0.07 * bevel + 0.014 * surf - 0.012 * pit + 0.01 * id, col, 0.74 * (0.78 + 0.4 * surf) * (1 - soot) * mix(0.5, 1, bevel) * (1 - 0.35 * pit));
+  },
+  /** Dalles calées sur la grille, chacune de sa teinte ; joints salis, arêtes usées, fêlures, mousse. */
+  dalles(x, y) {
+    const wx = x + (nz(x, y, 4, 2, 3) - 0.5) * 0.03, wy = y + (nz(x, y, 4, 2, 9) - 0.5) * 0.03, cx = Math.floor(wx), cy = Math.floor(wy), v = hash(mod(cx, PER), mod(cy, PER), 5);
+    let u = wx - cx, t = wy - cy, w = 1, h = 1, sub = 0;
+    if (v > 0.8 || (v > 0.3 && v < 0.55)) { h = 0.5; if (t >= 0.5) { t -= 0.5; sub = 1; } }
+    if (v >= 0.55) { w = 0.5; if (u >= 0.5) { u -= 0.5; sub += 2; } }
+    const id = hash(mod(cx, PER), mod(cy, PER), 50 + sub), id2 = hash(mod(cx, PER), mod(cy, PER), 60 + sub);
+    const g = nz(x, y, 6, 5, 21), st = nz(x, y, 1, 3, 40), big = nz(x, y, 0.5, 3, 41);
+    const d = Math.min(u, w - u, t, h - t) + (nz(x, y, 10, 2, 23) - 0.5) * 0.022;
+    const wl = worley(x + g * 0.15, y + st * 0.2, 1, 27), crack = id > 0.64 ? sstep(0, 0.02, wl[1] - wl[0]) : 1;
+    const bevel = sstep(0.004, 0.07, d), pw = worley(x, y, 16, 24), pit = sstep(0.09, 0.03, pw[0]) * (pw[2] > 0.6 ? 1 : 0);
+    const seam = 1 - sstep(0, 0.09, d), moss = sstep(0.6, 0.74, st) * seam;
+    let col = lerp3([0.63, 0.59, 0.53], [0.52, 0.53, 0.55], id2);
+    col = lerp3(col, [0.44, 0.40, 0.35], sstep(0.55, 0.85, nz(x, y, 2, 3, 42)) * 0.6);      // usure, taches
+    col = lerp3(lerp3(col, [0.3, 0.25, 0.19], seam * 0.6), [0.33, 0.41, 0.19], moss * 0.85);
+    return ret3(0.05 * bevel * crack + 0.016 * g - 0.01 * pit, col, (0.84 + 0.2 * id) * (0.78 + 0.4 * g) * (0.86 + 0.28 * big) * mix(0.42, 1, bevel * crack) * (1 - 0.3 * pit));
+  },
+  /** Plancher : lames de deux cases, fil du bois, nœuds rares, clous aux extrémités, usure au milieu. */
+  planches(x, y) {
+    const row = Math.floor(y * 3), ry = mod(row, 12), u = (x + hash(0, ry, 3) * 4) / 2, col = Math.floor(u), id = hash(mod(col, 2), ry, 14), id2 = hash(mod(col, 2), ry, 15);
+    const fx = (u - col) * 2, fy = y - row / 3, d = Math.min(fx, 2 - fx, fy, 1 / 3 - fy), gap = sstep(0.003, 0.02, d);
+    const warp = nz(x, y * 6, 1, 4, 60 + Math.floor(id * 9)), lines = Math.abs(Math.sin((y * 21 + warp * 5 + id * 7) * Math.PI));
+    const grain = 0.5 + 0.5 * nz(x, y * 12, 2, 3, 70 + Math.floor(id * 9)), streak = lines ** 0.35;
+    const kx = 0.4 + id2 * 1.2, knot = id2 > 0.7 ? Math.hypot((fx - kx) * 3, (fy - 1 / 6) * 9) : 9, ring = knot < 1 ? 0.55 + 0.45 * Math.abs(Math.sin(knot * 9)) : 1;
+    const nail = [0.08, 1.92].some((n) => [1 / 12, 3 / 12].some((m) => Math.hypot(fx - n, fy - m) < 0.017)) ? 1 : 0;
+    const tone = lerp3([0.64, 0.45, 0.27], [0.42, 0.27, 0.15], id * 0.8), wear = nz(x, y, 0.5, 3, 75);
+    const c = nail ? [0.25, 0.24, 0.24] : lerp3(lerp3(tone, [0.34, 0.21, 0.12], 1 - streak * 0.7), [0.24, 0.14, 0.08], knot < 0.35 ? 0.7 : 0);
+    return ret3(0.035 * gap + 0.01 * grain + (nail ? 0.012 : 0), c, (0.78 + 0.3 * grain) * (0.88 + 0.24 * wear) * mix(0.25, 1, gap) * ring * (1 - 0.15 * sstep(0.02, 0.0, d)));
+  },
+  /** Herbe : touffes serrées, éclairées par-dessus ; zones sèches, terre qui affleure, petites fleurs. */
+  herbe(x, y) {
+    const patch = nz(x, y, 0.5, 4, 5), mott = nz(x, y, 2, 4, 6), dry = sstep(0.6, 0.8, nz(x, y, 1, 3, 7)), soil = sstep(0.3, 0.17, patch + (nz(x, y, 8, 2, 8) - 0.5) * 0.25);
+    const wx = (nz(x, y, 4, 2, 9) - 0.5) * 0.06, a = worley(x + wx, y, 9, 31), ta = sstep(0.62, 0.05, a[0]) * (0.6 + 0.6 * a[2]);
+    const b = worley(x - wx, y + 0.31, 17, 32), tb = sstep(0.6, 0.05, b[0]) * (0.5 + 0.7 * b[2]), c2 = worley(x, y, 36, 35), tc = sstep(0.55, 0.1, c2[0]);
+    const tuft = Math.max(ta, tb * 0.9) * 0.75 + tc * 0.25, lit = sstep(0.3, 0.95, tuft);
+    let c = lerp3([0.12, 0.22, 0.07], [0.38, 0.52, 0.17], lit);
+    c = lerp3(c, [0.27, 0.38, 0.12], mott * 0.35);
+    c = lerp3(c, lerp3([0.38, 0.38, 0.16], [0.66, 0.6, 0.3], lit), dry * 0.65);
+    c = lerp3(c, [0.36, 0.27, 0.17], soil * 0.8);
+    const fw = worley(x, y, 5, 34), flower = fw[2] > 0.9 && fw[0] < 0.06 ? sstep(0.06, 0.03, fw[0]) : 0, pal = [[0.96, 0.94, 0.86], [0.97, 0.82, 0.25], [0.72, 0.56, 0.92]][Math.floor(fw[2] * 30) % 3];
+    if (flower && soil < 0.5) c = lerp3(c, pal, flower);
+    return ret3(0.07 * tuft + 0.03 * patch + 0.02 * flower, c, (0.72 + 0.42 * tuft) * (0.86 + 0.28 * mott));
+  },
+  /** Chemin de terre battue : fentes sèches, cailloux de tailles et couleurs variées, à moitié enfoncés. */
+  terre(x, y) {
+    const a = nz(x, y, 1, 4, 61), g = nz(x, y, 8, 3, 62), cr = worley(x + a * 0.3, y, 1.5, 64), crack = 0.5 * sstep(0.02, 0, cr[1] - cr[0]) * sstep(0.55, 0.7, nz(x, y, 1, 2, 65));
+    let h = 0.03 * g + 0.04 * a - 0.02 * crack, c = lerp3([0.52, 0.39, 0.25], [0.42, 0.31, 0.2], sstep(0.35, 0.7, a)), k = (0.8 + 0.3 * g) * (1 - 0.45 * crack);
+    for (const [f, s, p] of [[3, 63, 0.9], [7, 66, 0.88], [16, 67, 0.86]]) {
+      const w = worley(x + (g - 0.5) * 0.08, y, f, s);
+      if (w[2] < p) continue;
+      const r = 0.22 + 0.25 * hash(Math.floor(w[2] * 1e6), f, s), q = sstep(r, r * 0.65, w[0]);
+      if (q <= 0) continue;
+      const pc = lerp3([0.6, 0.56, 0.5], [0.5, 0.42, 0.34], hash(Math.floor(w[2] * 1e6), 2, s));
+      h = mix(h, 0.04 + 0.05 * (1 - w[0] / r) * (3 / f), q); c = lerp3(c, pc, q); k = mix(k, 0.75 + 0.35 * g, q);
+    }
+    return ret3(h, c, k);
+  },
+  /** Eau profonde : fonds plus ou moins sombres et réseau de reflets lumineux. */
+  eau(x, y) {
+    const q = nz(x, y, 1, 3, 80), depth = nz(x, y, 0.5, 4, 81);
+    const c1 = worley(x + q * 0.5, y + q * 0.4, 2, 82), e1 = c1[1] - c1[0], c2 = worley(x - q * 0.3, y + q * 0.5, 4, 83);      // worley rend toujours le même tableau
+    const wid = 0.03 + 0.06 * nz(x, y, 2, 2, 86), caus = Math.max(sstep(wid, 0, e1), 0.35 * sstep(wid * 0.6, 0, c2[1] - c2[0])) * sstep(0.3, 0.75, nz(x, y, 1, 3, 84));
+    const c = lerp3([0.04, 0.15, 0.22], [0.13, 0.35, 0.38], sstep(0.25, 0.8, depth)), sp = worley(x, y, 22, 85), spark = sp[2] > 0.92 ? sstep(0.06, 0.01, sp[0]) : 0;
+    return ret3(0.02 * q + 0.01 * caus, [c[0] + 0.22 * caus + 0.5 * spark, c[1] + 0.32 * caus + 0.5 * spark, c[2] + 0.3 * caus + 0.45 * spark]);
+  },
+  /** Lave : croûte noire fendue ; la roche en fusion luit dans les fentes et les mares. */
+  lave(x, y) {
+    const n = nz(x, y, 1, 4, 120), w = worley(x + n * 0.8, y + n * 0.7, 1.5, 121), f = nz(x, y, 4, 4, 122), e = w[1] - w[0] + (f - 0.5) * 0.07;
+    const crack = sstep(0.075, 0.0, e), glow = sstep(0.2, 0.0, e), pool = sstep(0.68, 0.8, nz(x, y, 0.5, 3, 123)), hot = Math.max(crack, pool);
+    const crust = lerp3([0.12, 0.09, 0.08], [0.3, 0.27, 0.25], sstep(0.55, 0.85, nz(x, y, 8, 3, 124)) * 0.7);
+    const fire = lerp3([1.4, 0.38, 0.06], [2.6, 1.7, 0.55], hot ** 1.6), t = Math.max(hot, glow * 0.45 * (0.6 + 0.6 * f));
+    return ret3(0.06 * (1 - t) * (0.6 + 0.6 * f), lerp3(crust, fire, t), 1);
+  },
+  /** Neige : congères et rides de vent ; quelques cristaux qui brillent. */
+  neige(x, y) {
+    const n = nz(x, y, 0.5, 5, 110), r = nz(x, y * 3, 2, 3, 111), g = nz(x, y, 16, 2, 112), sp = worley(x, y, 26, 113), spark = sp[2] > 0.88 ? sstep(0.05, 0.01, sp[0]) : 0;
+    return ret3(0.55 * n + 0.07 * r + 0.01 * g, [0.88 + 0.4 * spark, 0.91 + 0.4 * spark, 0.96 + 0.4 * spark], 0.84 + 0.08 * g + 0.08 * r);
+  },
+  /** Sable : rides, grain fin, coquillages et graviers rares. */
+  sable(x, y) {
+    const q = nz(x, y, 1, 3, 130), a = nz(x, y, 0.5, 3, 131), r = 0.5 + 0.5 * Math.sin((y * 3 + q * 2.2) * 2 * Math.PI), g = nz(x, y, 24, 2, 132), s = r * sstep(0.35, 0.6, a);
+    const c = lerp3([0.78, 0.64, 0.43], [0.68, 0.53, 0.34], sstep(0.3, 0.7, a));
+    const w = worley(x, y, 4, 133), peb = w[2] > 0.85 ? sstep(0.09, 0.05, w[0]) : 0;
+    return ret3(0.035 * s + 0.05 * a + 0.01 * g + 0.02 * peb, peb ? lerp3(c, [0.85, 0.8, 0.72], peb) : c, (0.78 + 0.22 * a) * (0.86 + 0.14 * s) * (0.88 + 0.24 * g));
+  },
+  /** Paroi rocheuse : couches inclinées, fractures, lichen. */
+  roche(x, y) {
+    const n = nz(x, y, 1, 5, 70), s = y * 3 + x * 0.5 + n * 1.6, layer = Math.floor(s), fl = s - layer, id = hash(mod(layer, 14), 0, 71);
+    const w = worley(x + n * 0.5, y, 1, 72), frac = sstep(0.03, 0, w[1] - w[0]) * sstep(0.45, 0.6, nz(x, y, 1, 2, 73));
+    const g = nz(x, y, 8, 3, 74), lich = sstep(0.68, 0.78, nz(x, y, 2, 3, 75));
+    let c = lerp3([0.44, 0.42, 0.40], [0.52, 0.45, 0.37], id);
+    c = lerp3(c, [0.55, 0.56, 0.34], lich * 0.7);
+    return ret3(0.12 * n + 0.04 * sstep(0, 0.15, fl) * sstep(1, 0.8, fl) - 0.03 * frac + 0.015 * g, c, (0.72 + 0.4 * g) * (0.75 + 0.35 * id) * (1 - 0.6 * frac) * mix(0.7, 1, sstep(0, 0.08, fl)));
+  },
+  /** Cuir des panneaux : grain fin et discret, plis doux, parties plus usées. */
+  cuir(x, y) {
+    const b = nz(x, y, 1, 4, 151), w = worley(x + b * 0.1, y, 48, 153), wear = sstep(0.55, 0.78, nz(x, y, 1, 4, 154));
+    const e = sstep(0.0, 0.3, w[1] - w[0]), fw = worley(x + nz(x, y, 2, 3, 155) * 0.5, y, 1, 156), fold = sstep(0, 0.04, fw[1] - fw[0]);
+    return ret3(0.006 * e + 0.01 * fold + 0.02 * b, [0.22 + 0.07 * wear, 0.14 + 0.05 * wear, 0.08 + 0.03 * wear], (0.8 + 0.35 * b) * mix(0.86, 1, e) * mix(0.8, 1, fold));
+  }
+};
+
 /* ---------- Toile : hauteur + couleur + alpha + lumières ---------- */
 const SS = 2;                              // suréchantillonnage : bords lisses
 function canvas(cw, ch, ppc, wrap = false) {
@@ -184,7 +327,7 @@ function blur(m, r) {
   return a;
 }
 /** Éclaire la toile et l'écrit en PNG. */
-function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relief = 1, shadow = true, ink = 1, page = false, outside = null, net = false } = {}) {
+function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relief = 1, shadow = true, ink = 1, page = false, outside = null, net = false, look = null } = {}) {      // look : [touche peinte, sépia]
   const { w, h, ppc, H, C, A } = m, sm = blur(m, Math.max(1, Math.round(ppc * 0.07)));
   const at = m.wrap ? (v, n) => mod(v, n) : (v, n) => (v < 0 ? 0 : v >= n ? n - 1 : v);
   const L = [-0.5, -0.58, 0.64], slope = 0.95, W = w / SS, HH = h / SS, out = new Float32Array(W * HH * 3), cover = new Float32Array(W * HH);
@@ -219,7 +362,7 @@ function render(m, name, { amb = [0.5, 0.5, 0.56], sun = [0.85, 0.8, 0.7], relie
     out[t * 3] += al * mix(tone(C[i * 3] * r), 0.11, line); out[t * 3 + 1] += al * mix(tone(C[i * 3 + 1] * g), 0.065, line); out[t * 3 + 2] += al * mix(tone(C[i * 3 + 2] * b), 0.035, line);
   }
   for (let t = 0; t < cover.length; t++) { const q = cover[t] || 1; out[t * 3] /= q; out[t * 3 + 1] /= q; out[t * 3 + 2] /= q; cover[t] /= SS * SS; }
-  writePng(finish(out, cover, W, HH, ppc / SS, m.wrap, page, outside, net), cover, W, HH, name);
+  writePng(finish(out, cover, W, HH, ppc / SS, m.wrap, page, outside, net, look), cover, W, HH, name);
 }
 
 /** Papier vieilli : couleur en un point. */
@@ -232,7 +375,7 @@ function hatch(x, y) {
 }
 
 /** Finition « livre » : touche de peinture (filtre de Kuwahara), teinte sépia, grain, page. */
-function finish(src, cover, W, H, ppc, wrap, page, outside, net) {
+function finish(src, cover, W, H, ppc, wrap, page, outside, net, look) {
   const dst = new Float32Array(src.length), R = Math.max(1, Math.round(ppc / 45)), G = [];
   for (let y = 0; y <= R; y++) for (let x = 0; x <= R; x++) if (x * x + y * y <= R * R + 1) G.push([x, y, Math.exp(-(x * x + y * y) / (R * R))]);
   const at = wrap ? mod : (v, n) => (v < 0 ? 0 : v >= n ? n - 1 : v);
@@ -249,7 +392,7 @@ function finish(src, cover, W, H, ppc, wrap, page, outside, net) {
     }
     sum = sum || 1; br /= sum; bg /= sum; bb /= sum;
     const i = (j * W + k) * 3, x = (k + 0.5) / ppc, y = (j + 0.5) / ppc;
-    const kw = net ? 0.15 : 0.65, ds = net ? 0.14 : 0.34;      // net : objets détourés, plus piqués et plus colorés
+    const [kw, ds] = look || (net ? [0.15, 0.14] : [0.65, 0.34]);      // net : objets détourés, plus piqués et plus colorés
     let r = mix(src[i], br, kw), g = mix(src[i + 1], bg, kw), b = mix(src[i + 2], bb, kw);
     const l = 0.3 * r + 0.55 * g + 0.15 * b, grain = 0.95 + 0.1 * fbm(x, y, 16, 2, 940);
     r = mix(r, l * 1.1, ds) * grain + 0.012; g = mix(g, l, ds) * grain + 0.008; b = mix(b, l * 0.84, ds) * grain + 0.004;
@@ -636,8 +779,10 @@ const jobs = {
   },
 
   /* ---------- Textures répétables des tuiles : 4 × 4 cases ---------- */
-  ...Object.fromEntries([['tex-sol', 'dalles'], ['tex-mur', 'briques'], ['tex-eau', 'eau'], ['tex-herbe', 'herbe'], ['tex-chemin', 'terre'], ['tex-lave', 'lave'], ['tex-neige', 'neige'], ['tex-sable', 'sable'], ['tex-bois', 'parquet'], ['tex-cuir', 'cuir']].map(([n, k]) => [n, () => {
-    PER = 4; const m = canvas(4, 4, 192, true); paint(m, M[k]); render(m, n, { shadow: false, ink: 0, relief: k === 'eau' ? 0.5 : 1 }); PER = 4096;
+  ...Object.fromEntries([['tex-sol', 'dalles'], ['tex-mur', 'mur'], ['tex-eau', 'eau'], ['tex-herbe', 'herbe'], ['tex-chemin', 'terre'], ['tex-lave', 'lave'], ['tex-neige', 'neige'], ['tex-sable', 'sable'], ['tex-bois', 'planches'], ['tex-cuir', 'cuir'], ['tex-roche', 'roche']].map(([n, k]) => [n, () => {
+    PER = 4; const m = canvas(4, 4, +process.env.TEX || 256, true); paint(m, T[k]);
+    const cold = k === 'neige' || k === 'eau';
+    render(m, n, { shadow: k !== 'eau' && k !== 'lave', ink: 0, relief: k === 'eau' ? 0.4 : k === 'neige' ? 1.4 : 1, look: [0.22, 0.1], amb: cold ? [0.5, 0.56, 0.68] : [0.52, 0.5, 0.52], sun: [0.82, 0.78, 0.7] }); PER = 4096;
   }])),
 
   /* ---------- Objets détourés, cases de 256 px. L'ordre compte : voir PROPS dans js/map.js ---------- */

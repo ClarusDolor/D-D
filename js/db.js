@@ -145,7 +145,7 @@ function unpackTiles(p) {
   if (Array.isArray(p.r)) for (let i = 0; i + 1 < p.r.length; i += 2) if (out[p.r[i]] && (p.r[i + 1] & 3)) out[p.r[i]].r = p.r[i + 1] & 3;
   if (Array.isArray(p.c)) for (let i = 0; i + 1 < p.c.length; i += 2) {
     const t = out[p.c[i]], c = p.c[i + 1];
-    if (t && isPlain(c)) t.c = c.mimic ? { mimic: true } : { gold: Math.max(0, Math.floor(Number(c.gold)) || 0), items: (Array.isArray(c.items) ? c.items : []).map(String) };
+    if (t && isPlain(c)) t.c = c.mimic ? { mimic: true } : typeof c.trap === 'string' ? { trap: c.trap, ...(c.seen ? { seen: true } : {}) } : { gold: Math.max(0, Math.floor(Number(c.gold)) || 0), items: (Array.isArray(c.items) ? c.items : []).map(String) };
   }
   return out;
 }
@@ -211,7 +211,19 @@ function cleanChar(c) {
   return c;
 }
 
-function cleanTok(t) { toNum(t, NUMS_TOK); cleanAvatar(t); if (t.cond && !Array.isArray(t.cond)) t.cond = []; }
+function cleanTok(t) {
+  toNum(t, NUMS_TOK); cleanAvatar(t);
+  if (t.cond && !Array.isArray(t.cond)) t.cond = [];
+  if (t.type !== 'npc') return;                              // voir js/pnj.js
+  const n = t.npc = isPlain(t.npc) ? t.npc : {};
+  t.name = String(t.name || 'PNJ');
+  n.who = isPlain(n.who) ? n.who : {};
+  n.say = String(n.say || '');
+  if (!isPlain(n.quest)) { n.quest = null; return; }
+  n.quest.target = String(n.quest.target || '');
+  n.quest.items = (Array.isArray(n.quest.items) ? n.quest.items : []).map(String);
+  ['gold', 'xp'].forEach((k) => { n.quest[k] = Math.max(0, Number(n.quest[k]) || 0); });
+}
 
 /** Nombres garantis numériques et listes garanties présentes, pour tous les écrans. */
 function cleanDB(db) {
@@ -610,7 +622,7 @@ const hashReplacer = (k, v) => (isBigImg(v) ? 'img' + v.length + ':' + hashStr(v
 function computeSessionHash(s) {
   if (!s) return '';
   return JSON.stringify({
-    tiles: s.tiles, bg: s.bg, fog: !!s.fog, dark: !!s.dark, mapId: s.mapId || '', tokens: s.tokens || [],
+    tiles: s.tiles, bg: s.bg, fog: !!s.fog, dark: !!s.dark, sky: s.sky || '', mapId: s.mapId || '', tokens: s.tokens || [],
     chars: s.chars, initOrd: s.initOrd, turnIdx: s.turnIdx, hasActed: s.hasActed, customSpells: s.customSpells, rules: s.rules || {}
   }, hashReplacer);
 }
@@ -683,8 +695,9 @@ function stopRealtimeMedia() {
 
 /** Remplace l'état local par l'état partagé. */
 function applyRemoteSession(s) {
+  const entry = mapEntry();
   G.bg = s.bg || 'dungeon';
-  G.fog = !!s.fog; G.dark = !!s.dark; G.mapId = s.mapId || '';
+  G.fog = !!s.fog; G.dark = !!s.dark; G.sky = s.sky || ''; G.mapId = s.mapId || '';
   updBgButtons();
   G.tiles = s.tiles || [];
   G.tokens = s.tokens || [];
@@ -696,6 +709,7 @@ function applyRemoteSession(s) {
   G.customSpells = s.customSpells || [];
   G.rules = s.rules || {};
   updTurn();
+  if (!G.isMJ && mapEntry() !== entry) fitMap();             // nouvelle carte : la vue suit le héros
 }
 
 /** La session a été supprimée par le MJ : on quitte proprement. */
@@ -886,8 +900,8 @@ function doLogout() {
 async function doDeleteAccount() {
   const me = G.currentUser;
   const warning = `Supprimer le compte « ${me} » ?\n\n• Le compte\n• Tous vos personnages\n• Toutes les sessions que vous avez créées (MJ)\n\nCette action est irréversible.`;
-  if (!confirm(warning)) return;
-  if (prompt(`Pour confirmer, retapez votre nom d'utilisateur : ${me}`) !== me) return;
+  if (!(await askYes(warning))) return;
+  if ((await askText(`Pour confirmer, retapez votre nom d'utilisateur : ${me}`)) !== me) return;
 
   stopDashSync();
   stopAutoSync();
@@ -951,7 +965,7 @@ async function createSession(name) {
 
 /** Supprime une session (réservé au MJ). */
 async function deleteSession(code) {
-  if (!confirm('Supprimer cette session et toutes ses données ?')) return;
+  if (!(await askYes('Supprimer cette session et toutes ses données ?'))) return;
   const db = await getDB();
   delete db.sessions[code];
   db.users[G.currentUser].sessions = db.users[G.currentUser].sessions.filter((id) => id !== code);
@@ -962,7 +976,7 @@ async function deleteSession(code) {
 
 /** Supprime un personnage du compte ET de toutes les sessions. */
 async function deleteChar(index) {
-  if (!confirm('Supprimer ce personnage définitivement ?')) return;
+  if (!(await askYes('Supprimer ce personnage définitivement ?'))) return;
   const db = await getDB();
   const [removed] = db.users[G.currentUser].chars.splice(index, 1);
   Object.values(db.sessions).forEach((s) => {
@@ -980,7 +994,7 @@ function loadSessionIntoG(code, session, asMJ) {
   G.isMJ = asMJ;
   G.tiles = session.tiles || [];
   G.bg = session.bg || 'dungeon';
-  G.fog = !!session.fog; G.dark = !!session.dark; G.mapId = session.mapId || '';
+  G.fog = !!session.fog; G.dark = !!session.dark; G.sky = session.sky || ''; G.mapId = session.mapId || '';
   G.tokens = session.tokens || [];
   G.chars = session.chars || {};
   G.initOrd = session.initOrd || [];
@@ -1040,7 +1054,7 @@ function saveSession() {
   if (!session) return;
 
   Object.assign(session, {
-    tiles: G.tiles, bg: G.bg, fog: G.fog, dark: G.dark, mapId: G.mapId, tokens: G.tokens, chars: G.chars,
+    tiles: G.tiles, bg: G.bg, fog: G.fog, dark: G.dark, sky: G.sky, mapId: G.mapId, tokens: G.tokens, chars: G.chars,
     initOrd: G.initOrd, turnIdx: G.turnIdx, hasActed: G.hasActed, customSpells: G.customSpells
   });
   if (G.isMJ) session.rules = G.rules;         // seul le MJ fixe les droits des joueurs
