@@ -247,6 +247,9 @@ button.code:hover { color: var(--gl); border-color: var(--gold); }
 .lp-nav button { flex: 1 1 33%; padding: .55rem .2rem; font-family: var(--font-title); font-size: .72rem; font-weight: 700; background: none; border: 0; border-right: 1px solid var(--line); color: var(--pd); }
 .lp-nav button:hover { background: var(--stl); color: var(--gl); }
 .lp-nav .full { flex-basis: 100%; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Bouton « Histoire automatique » : bien visible pour le MJ */
+.story-btn { color: var(--gl) !important; font-weight: 700; }
+.btn-sm.story-btn { border-color: var(--gold); background: rgba(212,160,23,.18); }
 #jr-list { max-height: 45vh; margin: .8rem 0; overflow-y: auto; }
 #jr-list p { white-space: pre-wrap; overflow-wrap: anywhere; }
 #jr-list .btn-sm { margin-top: .4rem; }
@@ -576,3 +579,25 @@ table.rt td { padding: .3rem .5rem; border-bottom: 1px solid var(--line); vertic
 .btn-sm, .tbtn, .bgb, .zbtn { background-image: linear-gradient(180deg, rgba(255,230,180,.07), rgba(0,0,0,.18)); }
 .inp { box-shadow: inset 0 2px 5px rgba(0,0,0,.55); }
 @media (max-width: 700px) { .modal-box { padding: 1.3rem 1.1rem 1.1rem; } }
+
+/* ---- Carte du monde (js/monde.js) ---- */
+.wm-map { display: block; width: 100%; height: auto; aspect-ratio: 400 / 280; border: 1px solid var(--gold); border-radius: 4px; background: #3a3426; user-select: none; }
+.wm-map.adding { cursor: crosshair; }
+.wm-roads line { stroke: #3b1d08; stroke-width: 1.6; stroke-dasharray: 4 3; }
+.wm-days { font: bold 7px Georgia, serif; fill: #3b1d08; text-anchor: middle; paint-order: stroke; stroke: #f2e8c9; stroke-width: 2px; }
+.wm-place { cursor: pointer; outline: none; }
+.wm-place circle { fill: #f2e8c9; stroke: #3b1d08; stroke-width: 1.2; }
+.wm-place circle.here { fill: #e9c46a; stroke: #8b1a1a; stroke-width: 2.4; }
+.wm-place.on circle, .wm-place:focus-visible circle { stroke: #8b1a1a; stroke-width: 2.6; }
+.wm-place.link circle { stroke: #1d6fa5; stroke-width: 3; }
+.wm-place.hidden { opacity: .55; }
+.wm-place text { font: bold 8px Georgia, serif; fill: #2a1405; text-anchor: middle; paint-order: stroke; stroke: #f2e8c9; stroke-width: 2.4px; }
+.wm-group circle { fill: #8b1a1a; stroke: #f2e8c9; stroke-width: 1.4; }
+.wm-trip { margin: .6rem 0 .2rem; padding: .45rem .6rem; border-left: 3px solid var(--crim); background: rgba(0,0,0,.3); }
+.wm-roadlist { font-size: .9rem; margin: .3rem 0; }
+.wm-add { display: flex; gap: .4rem; margin: .4rem 0; }
+.wm-add select { flex: 1; min-width: 0; }
+#wm-info h4 small { font-weight: normal; opacity: .75; margin-left: .3rem; }
+@media (max-width: 600px) { .wm-place text { font-size: 12px; } .wm-days { font-size: 10px; } }
+.story-old { opacity: .7; }
+#story-box .rule-block p { white-space: pre-line; }

@@ -60,7 +60,7 @@ function springTrap(t, d) {
     const hurt = rollDice(p.dice[0] + Math.floor(((ch && ch.level) || 1) / 4), p.dice[1]).sum;
     applyHp(t, -Math.max(1, Math.floor(hurt / ((safe ? 2 : 1) * (resists(t, p.kind) ? 2 : 1)))), '⚠ Piège :');
   }
-  if (p.cond && !safe && t.hp > 0 && (p.cond !== '🔥' || G.initOrd.length)) addCond(t, p.cond);
+  if (p.cond && !safe && t.hp > 0 && (p.cond !== '🔥' || inFight())) addCond(t, p.cond);
   persist(); showChar(); refreshList(); updTurn();
 }
 

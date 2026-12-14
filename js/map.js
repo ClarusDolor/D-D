@@ -676,7 +676,7 @@ function drawRangeZone(ctx, cs) {
 
 /** Cases accessibles : pendant un déplacement, ou à mon tour de combat. */
 function drawMoveZone(ctx, cs) {
-  if (G.isMJ || !G.myChar || !G.initOrd.length || G.pTool !== 'mv' || currentTurnId() !== G.myChar.id) return;
+  if (!G.myChar || !G.initOrd.length || (G.isMJ ? G.tool !== 'sel' : G.pTool !== 'mv') || currentTurnId() !== G.myChar.id) return;
   const me = tokById(G.myChar.id), reach = G.reach || (me && me.hp > 0 && moveReach(me));
   if (!reach) return;
   ctx.save();
@@ -834,5 +834,5 @@ function shimmer(ctx, cs, type, alpha, speed) {
 const hasFire = () => G.tiles.some((t) => t.type === 'torch' || t.type === 'fire');
 
 setInterval(() => {
-  if (!document.hidden && !_calm.matches && qs('vtt').classList.contains('on') && (hasFire() || G.tiles.some((t) => t.type === 'water' || t.type === 'lava'))) renderAll();
+  if (!document.hidden && !_calm.matches && document.getElementById('vtt').classList.contains('on') && (hasFire() || G.tiles.some((t) => t.type === 'water' || t.type === 'lava'))) renderAll();
 }, 100);

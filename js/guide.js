@@ -148,6 +148,8 @@ const GUIDE_RULES = [
   { t: 'Coffres et portes', k: 'ouvrir coffre|coffre|ouvrir porte|porte|mimique|mimic', txt: 'Mettez-vous à côté, puis touchez-le. Méfiance : un coffre peut être une mimique. Fermé à clé ? Demandez-moi « comment crocheter ».' },
   { t: 'Les pièges', k: 'piege|pieges|desamorcer piege|=piege par terre|=marcher sur piege|detecter piege', txt: 'En passant à côté, votre héros peut repérer un piège (Sagesse). Touchez-le pour le désamorcer (Dextérité). Un Roublard, ou des outils de voleur, aident beaucoup. Un filet vous retient ? Touchez votre jeton pour vous libérer.' },
   { t: 'Les escaliers', k: 'escalier|escaliers|=niveau suivant donjon|descendre etage|monter etage|etage', txt: 'Placez-vous à côté et touchez l\'escalier : le MJ est prévenu. C\'est lui qui fait changer tout le groupe de niveau.' },
+  { t: 'Jouer sans vrai MJ', k: 'sans mj|pas de mj|histoire automatique|histoire auto|jouer a deux|deux joueurs|mj joue|conteur|=histoire', txt: 'Le MJ ouvre « Histoire automatique » : le site invente une histoire, fait jouer les monstres et raconte chaque étape. Avec « Jouer aussi un héros », le MJ a son propre personnage.' },
+  { t: 'Voyager sur la carte du monde', k: 'carte du monde|voyag|partir vers|aller au village|aller au donjon|route|rencontre|=monde', txt: 'Bouton « Carte du monde ». Les lieux sont reliés par des routes, en jours de voyage. Chaque jour de route peut amener une rencontre. Le MJ fait partir le groupe ; un joueur peut proposer une destination.' },
   { t: 'Créer une carte au hasard', k: 'carte hasard|carte aleatoire|generer carte|creer carte|generer donjon|creer donjon|cree donjon|carte automatique', txt: 'Réservé au MJ : bouton « Carte au hasard », en haut de ses outils. Il choisit le lieu, la taille et la difficulté. Les monstres s\'adaptent au groupe.' },
   { t: 'Le vocal', k: 'vocal|micro|entend pas|entendre pas|=le son|casque', txt: 'Bouton « Rejoindre le vocal » en haut de la carte, puis autorisez le micro. Comptez une dizaine de secondes. Avec un casque, il n\'y a pas d\'écho.' },
   { t: 'À qui de jouer ?', k: 'qui jouer|qui joue|quand je joue|quand jouer|qui tour|=prochain tour', calc: turnText, txt: 'L\'ordre vient de l\'initiative, affichée en haut de la carte.' },
@@ -198,7 +200,8 @@ function magicText(ch) {
   return `${ch.name} utilise ${STAT_LABELS[c.spellStat]}. Difficulté de ses sorts : ${8 + (ch.profBonus || 2) + gMod(ch, c.spellStat)}. Mana ${ch.mp}/${ch.maxMP}. Emplacements ${left}.`;
 }
 function turnText(ch) {
-  if (!G.initOrd.length) return 'Pas de combat en cours : tout le monde peut agir librement.';
+  if (!G.initOrd.length) return 'Pas de tour en cours : tout le monde peut agir librement.';
+  if (!inFight() && currentTurnId() === ch.id) return 'Tour par tour : c\'est à vous. Avancez de votre vitesse, puis « Fin de tour ».';
   const now = currentTurnId(), t = tokById(now);
   return now === ch.id ? 'C\'est à vous !' : `C'est le tour de ${t && !fogHides(t) ? t.name : 'quelqu\'un d\'autre'}.`;
 }
@@ -425,6 +428,7 @@ function entryCard(e) {
       l.push(`Vos chances : ${e.dc ? p(e.dc) : `facile ${p(10)}, moyen ${p(15)}, difficile ${p(20)}`}. Un peu plus si vous maîtrisez la compétence.`);
     }
   }
+  if (ch && e.skill && raceSkill(ch, e.skill)) l.push(`Votre race maîtrise ${e.skill} : +${ch.profBonus || 2} au jet.`);
   if (e.calc && ch) l.push(e.calc(ch));
   l.push(e.txt);
   if (e.cost) l.push(`En combat : ${e.cost}.`);
@@ -496,12 +500,16 @@ function aiReply(a) {
   const ch = guideChar(), roll = a.roll && ch && canEdit(ch) ? a.roll : null;
   _guideLast = roll;
   const btns = (a.b || []).map((b) => (typeof b === 'string' ? GUIDE_BTN[b]() : b));
-  if (roll) btns.unshift([`Lancer ${STAT_LABELS[roll.stat]} (${formatModifier(gMod(ch, roll.stat))})`, () => guideRoll(roll)], [`Avec maîtrise (${formatModifier(gMod(ch, roll.stat) + (ch.profBonus || 2))})`, () => guideRoll(roll, true)]);
+  if (roll && raceSkill(ch, roll.skill)) btns.unshift([`Lancer avec maîtrise (${formatModifier(gMod(ch, roll.stat) + (ch.profBonus || 2))})`, () => guideRoll(roll, true)]);
+  else if (roll) btns.unshift([`Lancer ${STAT_LABELS[roll.stat]} (${formatModifier(gMod(ch, roll.stat))})`, () => guideRoll(roll)], [`Avec maîtrise (${formatModifier(gMod(ch, roll.stat) + (ch.profBonus || 2))})`, () => guideRoll(roll, true)]);
   if (a.tab) btns.push(['Lire la règle', () => openRules(a.tab)]);
   aiAdd(a.txt, false, a.t, btns);
 }
 
 /** Lance le dé proposé et dit ce que vaut le résultat. Le jet est visible de toute la table. */
+/** Vrai si la race du héros maîtrise cette compétence (RACE_SKILLS dans data.js). */
+const raceSkill = (ch, skill) => Object.entries(RACE_SKILLS).some(([r, l]) => (ch.race === r || ch.race.startsWith(r + ' ')) && l.includes(skill));
+
 function guideRoll(e, prof) {
   const ch = guideChar();
   if (!ch || !canEdit(ch)) return;

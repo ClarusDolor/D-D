@@ -254,7 +254,7 @@ function launchMap(f) {
   if (village) addFolk(m.folk, fightXp(party), lvl);
   else m.foes.forEach(([name, x, y]) => addMonster(MONSTERS_PRESET.find((k) => k.name === name), [x, y]));
   settleHeroes(true);
-  const name = village ? m.name : floorName(f);
+  const name = f.name || (village ? m.name : floorName(f));   // f.name : lieu de la carte du monde
   if (village) keepMap(name);                                // sinon ses quêtes seraient perdues en partant
   _genSeen = mapStamp();
   closeModal('modal-cell'); updTurn(); updBgButtons(); renderMaps();

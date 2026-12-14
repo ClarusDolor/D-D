@@ -228,7 +228,34 @@ Object.assign(G, {
 });
 
 /* ----- Monstres et avatars ----- */
-const dragon = (c, k, y) => reptile({ peau: c, crete: k, cornes: '#3a2a22', yeux: y || '#ffd23f', derriere: M(A('M30 78Q4 74 -4 30L8 40L6 14Q24 26 34 52Z', c)) });
+/** Mélange deux couleurs #rrggbb (t : part de la seconde). */
+const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.substr(i, 2), 16) * (1 - t) + parseInt(b.substr(i, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+/** Tête de dragon de face : grandes cornes, arcades froncées, long museau, écailles en tuiles dessinées une à une. */
+function dragon(c, k, y = '#ffd23f') {
+  const id = c.slice(1), fonce = mix(c, '#000000', .45), clair = mix(c, '#fff1d6', .35), corne = '#4a3a30';
+  const TETE = 'M50 9C67 9 78 20 77 34C76 44 70 49 67 57L63 82Q59 95 50 95Q41 95 37 82L33 57C30 49 24 44 23 34C22 20 33 9 50 9Z';
+  // tuiles : un arc sombre en bas de chaque écaille, un reflet en haut ; rangs décalés
+  const tuile = (x, yy) => `<path d="M${x - 3} ${yy}Q${x} ${yy + 3.6} ${x + 3} ${yy}" fill="none" stroke="${fonce}" stroke-width=".7"/><path d="M${x - 1.7} ${yy + .5}Q${x} ${yy + 1.9} ${x + 1.7} ${yy + .5}" fill="none" stroke="${clair}" stroke-width=".55" opacity=".55"/>`;
+  const defs = `<defs><pattern id="sc${id}" patternUnits="userSpaceOnUse" width="6" height="4.6">${tuile(3, 0) + tuile(0, 2.3) + tuile(6, 2.3) + tuile(3, 4.6)}</pattern>`
+    + `<clipPath id="cl${id}"><path d="${TETE}"/></clipPath><radialGradient id="lu${id}"><stop offset="0" stop-color="${y}"/><stop offset="1" stop-color="${y}" stop-opacity="0"/></radialGradient></defs>`;
+  const aile = 'M32 62Q8 62 -6 20L4 28L2 6L14 22L16 2Q28 26 38 46Z';
+  return defs
+    + M(A(aile, fonce, 'cuir') + K('M36 50L4 28M36 50L14 22M37 48L16 2', 1.2, mix(c, '#000000', .7)))                         // ailes repliées derrière
+    + M(A('M37 22Q24 18 18 4Q14 -4 4 -6Q12 0 13 10Q14 26 30 33Z', corne, 'os') + K('M14 6L18 4M15 13L20 10M19 20L24 17M24 26L28 23', 1.1, '#2a1f18'))   // grandes cornes, annelées
+    + M(A('M30 44L8 40L19 49L6 56L22 58L12 67L31 64Z', k, 'cuir'))                                                         // collerette de piques
+    + A(TETE, c, 'peau')
+    + `<g clip-path="url(#cl${id})"><path d="${TETE}" fill="url(#sc${id})" opacity=".85"/>`
+    + F('M50 9C67 9 78 20 77 34C76 44 70 49 67 57L63 82Q59 95 50 95Z', '#000', .18) + '</g>'                                // ombre sur la moitié droite
+    + A('M50 11L54 28L52.5 58Q50 62 47.5 58L46 28Z', k, 'cuir')                                                            // crête du front
+    + `<g clip-path="url(#cl${id})">` + F('M30 88Q50 99 70 88L70 100L30 100Z', clair, .9) + K('M38 92.5Q50 97 62 92.5', .7, fonce) + '</g>'   // plaques claires sous la gueule
+    + M(K('M44 63Q47 72 46 80', 1, fonce))                                                                                  // arêtes du museau
+    + M(A('M24 33Q35 28 47 39L45 44Q36 37 27 40Z', fonce, 'peau'))                                                         // arcades froncées
+    + M(D(37.5, 45.5, 10, `url(#lu${id})`, 7) + D(37.5, 45.5, 5.6, INK, 3.4) + D(37.5, 45.5, 4.7, y, 2.7) + D(38.2, 45.5, 1, INK, 2.7) + D(36.2, 44.5, .9, '#fff'))   // yeux qui luisent, pupille fendue
+    + M(A('M41.5 80Q44 76.5 47 79.5Q45.5 82.5 41.5 80Z', fonce, 'peau') + F('M42.5 80Q44.5 78 46 79.6Q45 81.3 42.5 80Z', INK))   // naseaux
+    + K('M36 86Q50 93 64 86', 1.8)                                                                                          // gueule
+    + M(F('M39 87.2L41.2 97L44 89.3Z', '#f3e6c8') + K('M39 87.2L41.2 97L44 89.3', .7) + F('M45.5 90.3L46.6 94L48 90.8Z', '#f3e6c8'))   // crocs
+    + M(K('M30 56Q33 63 35 72M27 49Q31 53 33 59', 1.1, fonce));
+}
 const spectre = (c) => A('M50 2C78 2 86 30 84 56Q84 80 94 96Q78 90 70 98Q60 86 50 98Q40 86 30 98Q22 90 6 96Q16 80 16 56C14 30 22 2 50 2Z', c);
 Object.assign(G, {
   'Gobelin': tete({ nez: 'crochu', peau: '#7da045', oreilles: 'gobelin', machoire: 'fin', habit: '#5b3a20', fache: 1, yeux: '#ffd23f', fente: 1, lueur: 0, bouche: A('M36 60Q50 68 64 60Q60 70 50 70Q40 70 36 60Z', '#3a1410') + F('M40 62L42 67L45 63ZM55 63L58 67L60 62Z', '#fff') }),
@@ -334,7 +361,7 @@ const MAT = {
   peau: { freq: '.09', oct: 3, relief: .0015, taches: .16, eclat: .24, pointe: 14, clair: 1.04 },
   poil: { freq: '.5 .03', oct: 4, relief: .014, taches: .62, eclat: .3, pointe: 14, clair: 1.12 },
   os: { freq: '.06 .10', oct: 4, relief: .004, taches: .34, eclat: .3, pointe: 18, clair: .98 },
-  ecaille: { freq: '.24', oct: 2, relief: .038, taches: .45, eclat: .6, pointe: 20, clair: 1.12 },
+  ecaille: { freq: '.55', oct: 2, relief: .007, taches: .3, eclat: .55, pointe: 22, clair: 1.1 },
   tissu: { freq: '.5', oct: 2, relief: .004, taches: .28, eclat: .12, pointe: 9, clair: 1.1 },
   peint: { freq: '.05', oct: 3, relief: .0008, taches: .18, eclat: .7, pointe: 30, clair: 1.06 }
 };

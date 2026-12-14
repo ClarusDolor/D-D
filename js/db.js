@@ -38,9 +38,9 @@
 /** Adresse du serveur relais (voir serveur/LISEZ-MOI.txt). Une fois remplie, videz p1, p2 et p3 : le site n'a plus besoin du jeton. */
 const SERVEUR = '';
 
-const p1 = "ghp_";
-const p2 = "Ts0J4uoyHOYxQKv";
-const p3 = "qvXAzi1MOQXYXUG3nw7Mt";
+const p1 = "";
+const p2 = "";
+const p3 = "";
 const GIST_ID    = '1192baf0f18ad9f9d6b25ebb446ce38c';
 const GIST_FILE  = 'db.json';                 // si absent du gist, le premier fichier est utilisé
 const GIST_TOKEN_EMBEDDED = SERVEUR ? 'serveur' : [p1, p2, p3].join("");
@@ -69,6 +69,9 @@ const STORAGE_KEY_USER = 'dnd_current_user';
 
 /** Délais (en millisecondes). */
 const SAVE_DEBOUNCE_MS   = 400;    // attente avant d'envoyer une sauvegarde au cloud
+const SAVE_MIN_GAP_MS    = 1500;   // écart minimum entre deux envois (trop d'envois = refus temporaire du cloud)
+const RETRY_FIRST_MS     = 1500;   // délai du premier nouvel essai après un échec (puis 3 s, 6 s, 12 s, 24 s)
+const PAUSE_AVEUGLE_MS   = 20000;  // pause quand le cloud refuse sans dire combien de temps attendre
 const SESSION_POLL_MS    = 2500;   // lecture du cloud en partie (les 304 ne comptent pas dans le quota GitHub)
 const DASH_POLL_MS       = 5000;   // fréquence de lecture du cloud sur le tableau de bord
 const SAVED_BADGE_MS     = 2000;   // durée d'affichage de « Sauvegardé »
@@ -225,6 +228,31 @@ function cleanTok(t) {
   ['gold', 'xp'].forEach((k) => { n.quest[k] = Math.max(0, Number(n.quest[k]) || 0); });
 }
 
+/** Carte du monde (voir js/monde.js) : textes, nombres bornés, routes entre lieux connus. */
+function cleanWorld(s) {
+  const w = s.world;
+  if (!isPlain(w)) { delete s.world; return; }
+  const str = (v) => String(v == null ? '' : v).slice(0, 80), num = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+  w.places = plainList(w.places).map((p) => ({ id: str(p.id), name: str(p.name), style: str(p.style), size: str(p.size), mapId: str(p.mapId), x: num(p.x, 400), y: num(p.y, 280), seen: p.seen === true }));
+  const ids = new Set(w.places.map((p) => p.id));
+  w.roads = plainList(w.roads).map((r) => ({ id: str(r.id), a: str(r.a), b: str(r.b), days: Math.max(1, num(r.days, 30)) })).filter((r) => ids.has(r.a) && ids.has(r.b));
+  w.here = ids.has(w.here) ? w.here : '';
+  const t = w.trip;
+  w.trip = isPlain(t) && ids.has(t.from) && ids.has(t.to) ? { from: t.from, to: t.to, days: Math.max(1, num(t.days, 30)), day: num(t.day, 30), foe: t.foe === true, enc: str(t.enc) } : null;
+}
+
+/** Histoire automatique (voir js/histoire.js). */
+function cleanStory(s) {
+  const t = s.story;
+  if (!isPlain(t)) { delete s.story; return; }
+  const str = (v, n) => String(v == null ? '' : v).slice(0, n || 80);
+  ['plot', 'title', 'chef', 'start', 'clue', 'lair', 'boss', 'bossMon'].forEach((k) => { t[k] = str(t[k]); });
+  t.step = Math.max(0, Math.min(5, Math.round(Number(t.step) || 0)));
+  ['gold', 'xp'].forEach((k) => { t[k] = Math.max(0, Math.min(1e6, Math.round(Number(t[k]) || 0))); });
+  t.done = t.done === true;
+  t.chapters = plainList(t.chapters).slice(0, 20).map((c) => ({ t: str(c.t), txt: str(c.txt, 1500) }));
+}
+
 /** Nombres garantis numériques et listes garanties présentes, pour tous les écrans. */
 function cleanDB(db) {
   Object.keys(db.users).forEach((n) => {
@@ -245,6 +273,8 @@ function cleanDB(db) {
     if (s.log) s.log = plainList(s.log);
     if (s.journal) { s.journal = plainList(s.journal); s.journal.forEach((e) => toNum(e, ['at'])); }
     if (s.customSpells) { s.customSpells = plainList(s.customSpells); s.customSpells.forEach((x) => toNum(x, ['level'])); }
+    if (s.world !== undefined) cleanWorld(s);
+    if (s.story !== undefined) cleanStory(s);
   });
   return db;
 }
@@ -278,6 +308,7 @@ let _rev = 0;               // numéro de la dernière version connue du gist
 let _staleReads = 0;        // lectures périmées consécutives
 let _remoteIds = null;      // ids vus dans la dernière lecture distante (pour détecter les suppressions)
 let _backoffUntil = 0;      // horodatage jusqu'auquel on ne contacte plus GitHub (quota / erreur d'accès)
+let _authWarned = false;    // vrai dès que le refus de clé a été signalé à l'écran (une seule fois)
 
 const gistHeaders = (extra) => Object.assign({ 'Accept': 'application/vnd.github+json' }, SERVEUR ? {} : { 'Authorization': 'Bearer ' + GIST_TOKEN }, extra || {});
 
@@ -286,14 +317,21 @@ function noteRate(res) {
   try {
     if (res.status === 401) {   // jeton refusé : inutile de réessayer toutes les 2,5 s
       console.error('GitHub 401 : jeton refusé (révoqué, expiré ou sans scope « gist »). Utilisez setGistToken(\'nouveau_jeton\').');
+      if (!_authWarned) {       // dit une fois à l'écran, sinon l'erreur ne se voit que dans la console
+        _authWarned = true;
+        notif('⚠ Le cloud refuse la clé : la partie est enregistrée sur cet appareil seulement.', 8000);
+        setCloudStatus('err', '⚠ Clé refusée');
+      }
       _backoffUntil = Date.now() + 10 * 60000;
       return;
     }
     if (res.status !== 403 && res.status !== 429) return;
+    setCloudStatus('err', '⏳ Cloud saturé');
     const retry = Number(res.headers.get('retry-after'));
     const reset = Number(res.headers.get('x-ratelimit-reset'));
-    _backoffUntil = Date.now() + (retry ? retry * 1000 : (res.headers.get('x-ratelimit-remaining') === '0' && reset ? Math.max(0, reset * 1000 - Date.now()) : 60000));
-  } catch (e) { _backoffUntil = Date.now() + 60000; }
+    // Sans indication du serveur, on attend PAUSE_AVEUGLE_MS : assez pour calmer le refus, assez court pour ne pas figer la partie.
+    _backoffUntil = Date.now() + (retry ? retry * 1000 : (res.headers.get('x-ratelimit-remaining') === '0' && reset ? Math.max(0, reset * 1000 - Date.now()) : PAUSE_AVEUGLE_MS));
+  } catch (e) { _backoffUntil = Date.now() + PAUSE_AVEUGLE_MS; }
 }
 
 /**
@@ -456,6 +494,7 @@ async function getDB(forceRefresh = false) {
 }
 
 let _failCount = 0;       // échecs d'envoi consécutifs (délai de nouvel essai croissant)
+let _lastPush = 0;        // horodatage du dernier envoi (pour respecter SAVE_MIN_GAP_MS)
 
 /**
  * Sauvegarde la base : mémoire + localStorage immédiatement,
@@ -474,8 +513,11 @@ function saveDB(db) {
 async function pushToCloud() {
   clearTimeout(_saveTimer);
   if (_savePending) { _saveTimer = setTimeout(pushToCloud, SAVE_DEBOUNCE_MS); return; }   // un envoi à la fois
+  const gap = SAVE_MIN_GAP_MS - (Date.now() - _lastPush);
+  if (gap > 0) { _saveTimer = setTimeout(pushToCloud, gap); return; }                     // trop tôt : on patiente (évite les refus du cloud)
   _saveTimer = null;                 // le minuteur a expiré : plus de sauvegarde « en attente »
   _savePending = true;
+  _lastPush = Date.now();
   setSaveIndicator('saving');
   try {
     const remote = await fetchRemoteDB();                                         // lecture impossible → erreur → nouvel essai
@@ -489,10 +531,11 @@ async function pushToCloud() {
     setSaveIndicator('saved');
   } catch (e) {
     console.warn('Erreur de synchronisation', e);
-    setSaveIndicator('error');
-    // nouvel essai avec l'état le plus récent (délai croissant, au moins jusqu'à la fin d'une éventuelle pause GitHub)
+    setSaveIndicator(_failCount < 3 ? 'retry' : 'error');   // un refus passager n'est pas une panne : on le dit autrement
+    // nouvel essai avec l'état le plus récent : vite d'abord, puis de plus en plus espacé,
+    // et jamais avant la fin d'une éventuelle pause demandée par le cloud.
     if (!_saveTimer) {
-      const wait = Math.max(5000 * Math.pow(2, Math.min(_failCount++, 4)), _backoffUntil - Date.now());
+      const wait = Math.max(RETRY_FIRST_MS * Math.pow(2, Math.min(_failCount++, 4)), _backoffUntil - Date.now());
       _saveTimer = setTimeout(pushToCloud, wait);
     }
   } finally {
@@ -581,13 +624,14 @@ function ensureBadge(id, bottomPx) {
   return el;
 }
 
-/** Pastille de sauvegarde : 'saving' | 'saved' | 'error'. */
+/** Pastille de sauvegarde : 'saving' | 'saved' | 'retry' | 'error'. */
 function setSaveIndicator(state) {
   const el = ensureBadge('_sync-indicator', 12);
   const looks = {
-    saving: { text: '☁ Sauvegarde…', color: '#f1c40f' },
-    saved:  { text: '✓ Sauvegardé',  color: '#2ecc71' },
-    error:  { text: '⚠ Erreur sync', color: '#e74c3c' }
+    saving: { text: '☁ Sauvegarde…',    color: '#f1c40f' },
+    saved:  { text: '✓ Sauvegardé',     color: '#2ecc71' },
+    retry:  { text: '⏳ Nouvel essai…', color: '#f1c40f' },
+    error:  { text: '⚠ Erreur sync',    color: '#e74c3c' }
   }[state];
   el.textContent = looks.text;
   el.style.color = looks.color;
@@ -677,6 +721,8 @@ function applySessionFrom(db) {
   voiceSync(session.voice || {});
   logSync(session.log);
   renderJournal();
+  renderWorld();
+  storyNews();
   const hash = computeSessionHash(session);
   if (hash === _sessionHash) return false;                  // changement ailleurs : rien à redessiner
   _sessionHash = hash;
@@ -976,9 +1022,12 @@ async function deleteSession(code) {
 
 /** Supprime un personnage du compte ET de toutes les sessions. */
 async function deleteChar(index) {
-  if (!(await askYes('Supprimer ce personnage définitivement ?'))) return;
+  const before = ((_dbCache || readLocalDB() || { users: {} }).users[G.currentUser] || {}).chars || [], want = before[index] && before[index].id;
+  if (!want || !(await askYes('Supprimer ce personnage définitivement ?'))) return;
   const db = await getDB();
-  const [removed] = db.users[G.currentUser].chars.splice(index, 1);
+  const at = db.users[G.currentUser].chars.findIndex((c) => c.id === want);   // la liste a pu changer pendant la question
+  if (at < 0) return;
+  const [removed] = db.users[G.currentUser].chars.splice(at, 1);
   Object.values(db.sessions).forEach((s) => {
     delete (s.chars || {})[removed.id];
     s.tokens = (s.tokens || []).filter((t) => t.id !== removed.id && t.guard !== removed.id);
@@ -1005,18 +1054,25 @@ function loadSessionIntoG(code, session, asMJ) {
   _sessionHash = computeSessionHash(session);
 }
 
-/** Entre dans une session en tant que MJ. */
-async function loadSession(code) {
+/**
+ * Entre dans une session en tant que MJ.
+ * `avecHeros` : le MJ joue aussi son héros. S'il n'en a pas encore dans cette
+ * session, la fenêtre de choix du personnage s'ouvre (plus besoin de sortir et de revenir).
+ */
+async function loadSession(code, avecHeros) {
   const db = await getDB(true);
   const session = db.sessions[code];
   if (!session) return notif('Session introuvable !');
 
-  G.myChar = null;                             // le MJ ne joue pas le personnage d'une partie précédente
   loadSessionIntoG(code, session, true);
+  // Le MJ retrouve le héros qu'il a déjà DANS CETTE session (jamais celui d'une autre partie).
+  const mien = Object.values(G.chars).find((c) => c && c.owner === G.currentUser);
+  G.myChar = mien ? G.chars[mien.id] || mien : null;
   show('vtt');
   stopDashSync();
   initVTT();
   startAutoSync();
+  if (avecHeros && !G.myChar) openModal('modal-pick-char');
   notif(`Session '${session.name}' chargée !`);
 }
 

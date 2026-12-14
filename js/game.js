@@ -149,7 +149,8 @@ const PLAYER_RIGHTS = [
   { key: 'slots', on: true,  name: 'Cocher leurs emplacements de sorts', txt: 'Sinon, seuls les sorts lancés et les repos les changent.' },
   { key: 'cond',  on: true,  name: 'Changer leurs états',             txt: 'Empoisonné, gelé, béni… depuis leur jeton.' },
   { key: 'give',  on: true,  name: 'Se donner de l\'or et des objets', txt: 'Entre personnages de la table.' },
-  { key: 'shop',  on: true,  name: 'Acheter et vendre',               txt: 'Boutiques et auberge.' }
+  { key: 'shop',  on: true,  name: 'Acheter et vendre',               txt: 'Boutiques et auberge.' },
+  { key: 'tpt',   on: true,  name: 'Tour par tour, même hors combat', txt: 'Chaque héros joue à son tour et avance de sa vitesse (6 cases = 9 m). Décoché : déplacement libre hors combat.' }
 ];
 const ruleOn = (key) => (typeof G.rules[key] === 'boolean' ? G.rules[key] : PLAYER_RIGHTS.find((r) => r.key === key).on);
 const may = (key) => G.isMJ || ruleOn(key);
@@ -192,6 +193,7 @@ function refreshDash() {
       <div class="dc-info"><div class="dc-name">${esc(s.name)}</div>
       <div class="dc-sub">Code : <button class="code" title="Copier le code" onclick="copyCode(${jsArg(id)})">${esc(id)} ⧉</button> · ${n} joueur${n > 1 ? 's' : ''}${s.created ? ' · ' + new Date(s.created).toLocaleDateString('fr-FR') : ''}</div></div>
       <div class="dc-btns"><button class="btn-sm" onclick="withBusy(() => loadSession(${jsArg(id)}))">▶ Jouer</button>
+      <button class="btn-sm" title="Entrer en MJ et jouer aussi votre héros" onclick="withBusy(() => loadSession(${jsArg(id)}, true))">🎭 Avec mon héros</button>
       <button class="btn-sm danger" aria-label="Supprimer la session ${esc(s.name)}" title="Supprimer" onclick="deleteSession(${jsArg(id)})">✕</button></div></div>`;
   }).join('') : '<div class="empty">Aucune session créée.</div>';
 
@@ -251,10 +253,10 @@ function callGuards(t) {
   guardsOf(t.id).forEach((g) => { if (tokDist(g, t) !== 1) [g.gridX, g.gridY] = freeCell(t.gridX, t.gridY, g); });
 }
 
-function hireGuard(ch, t) {
-  const [x, y] = freeCell(t.gridX, t.gridY), g = GUARD;
+function hireGuard(ch, t, pet) {
+  const [x, y] = freeCell(t.gridX, t.gridY), g = pet ? PET : GUARD;
   G.tokens.push({
-    id: 'g' + Date.now() + Math.random(), guard: ch.id, owner: ch.owner, name: `Garde de ${ch.name}`, avatar: g.avatar, isImg: false, color: ch.color,
+    id: 'g' + Date.now() + Math.random(), guard: ch.id, pet: !!pet, owner: ch.owner, name: pet ? `${g.name} de ${ch.name}` : `Garde de ${ch.name}`, avatar: g.avatar, isImg: false, color: ch.color,
     type: 'player', maxHP: g.hp, hp: g.hp, ac: g.ac, dex: g.dex, atk: g.atk, dmgNd: g.dice, dmgDd: g.faces, attackRange: g.range, gridX: x, gridY: y
   });
 }
@@ -285,15 +287,31 @@ function enterGame(ch) {
   notif(`${ch.name} est prêt !`);
 }
 
-/** Bouton « ⚔ Jouer » d'un personnage : retourne dans la dernière session ouverte, relue depuis le cloud. */
+/**
+ * Session à ouvrir quand on clique « Jouer » sur un personnage : celle déjà ouverte ;
+ * sinon, si l'on n'en a qu'une (créée ou rejointe), celle-là ; sinon rien (il faut choisir).
+ */
+function sessionForPlay(db) {
+  if (G.ses && db.sessions[G.ses]) return G.ses;
+  const u = db.users[G.currentUser] || {};
+  const codes = [...new Set([
+    ...(u.sessions || []).filter((id) => db.sessions[id]),
+    ...joinedSessions(db, G.currentUser).map(([id]) => id)
+  ])];
+  return codes.length === 1 ? codes[0] : '';
+}
+
+/** Bouton « ⚔ Jouer » d'un personnage : entre dans la session, relue depuis le cloud. */
 function pickCharForSession(i) {
   return withBusy(async () => {
     const id = ((myAccount() || {}).chars || [])[i]?.id;
-    const db = await getDB(true), session = db.sessions[G.ses];
+    const db = await getDB(true);
+    const code = sessionForPlay(db);                                   // plus besoin d'être déjà entré une fois
+    const session = code && db.sessions[code];
     const ch = myAccount().chars.find((c) => c.id === id);
     if (!ch) return;
-    if (!session) return notif('Rejoignez d\'abord une session !');
-    loadSessionIntoG(G.ses, session, session.mj === G.currentUser);
+    if (!session) return notif('Ouvrez d\'abord la session dans laquelle vous voulez jouer.');
+    loadSessionIntoG(code, session, session.mj === G.currentUser);
     enterGame(ch);
   });
 }
@@ -809,7 +827,7 @@ function openTent() {
 function tentSleep() {
   const d = cellTile(), ch = G.myChar || viewedChar(), t = ch && tokById(ch.id);
   if (!d || !t) return closeModal('modal-cell');
-  if (G.initOrd.length) return notif('⚠ Pas pendant un combat.');
+  if (inFight()) return notif('⚠ Pas pendant un combat.');
   if ((t.ds || [])[1] >= 3) return notif('☠ Ce personnage est mort.');
   const food = (ch.inventory || []).indexOf('Rations (1 jour)');
   if (food < 0) return notif('⚠ Il faut une ration pour camper.');
@@ -860,9 +878,45 @@ function moveSpeed(ch) {
   if (!ch) return 6;
   const base = /^(Nain|Halfelin|Gnome)/.test(ch.race) ? 5 : ch.race === 'Elfe des Bois' ? 7 : 6;
   const horse = ch.mount && (ch.inventory || []).includes('Cheval de selle') ? 4 : 0;
-  return base + horse + ((ch.cls === 'Moine' && ch.level >= 2) || (ch.cls === 'Barbare' && ch.level >= 5) ? 2 : 0);
+  return Math.max(1, base + horse + ((ch.cls === 'Moine' && ch.level >= 2) || (ch.cls === 'Barbare' && ch.level >= 5) ? 2 : 0) - (overloaded(ch) ? 2 : 0));
 }
+/** Objets que le héros peut porter : le meilleur sac de l'inventaire compte. */
+const carryMax = (ch) => Math.max(CARRY.base, ...(ch.inventory || []).map((n) => CARRY[n] || 0));
+const overloaded = (ch) => (ch.inventory || []).length > carryMax(ch);
 const moveLeft = (t) => Math.max(0, moveSpeed(G.chars[t.id]) - (+G.hasActed['mv_' + t.id] || 0));
+
+/** Vrai combat : un monstre est dans l'ordre des tours. Sans monstre, ce sont les tours d'exploration. */
+function inFight() { return G.initOrd.some((p) => p.isMon); }
+
+/**
+ * Tour par tour hors combat (droit « tpt », coché par défaut) : quand aucun tour n'est en cours,
+ * les héros jouent chacun leur tour, dans l'ordre de leur initiative, et avancent de leur vitesse.
+ * Seul l'appareil du MJ le lance ; les monstres qui arrivent rejoignent l'ordre (joinFight).
+ */
+function ensureTurns() {
+  if (!G.isMJ || !G.inGame || G.initOrd.length || !ruleOn('tpt')) return;
+  const list = G.tokens.filter((t) => t.type === 'player' && !t.guard && t.hp > 0).map(rollInit);
+  if (!list.length) return;
+  list.sort((a, b) => b.roll - a.roll);
+  G.initOrd = list; G.turnIdx = 0; G.hasActed = { round: 1 };
+  log(`⏳ Tour par tour : ${list.map((p) => p.name).join(', ')}. Chacun avance de sa vitesse, puis « Fin de tour ».`, 'sy');
+  updTurn(); commit();
+}
+
+/** Tours d'exploration : un monstre qui voit un héros à 8 cases ou moins entre en jeu, et le combat commence. Appareil du MJ. */
+const FOE_SIGHT = 8;
+function wakeFoes() {
+  if (!G.isMJ || !G.inGame || !G.initOrd.length || !ruleOn('tpt')) return;
+  const heroes = G.tokens.filter((t) => t.type === 'player' && t.hp > 0);
+  const foes = G.tokens.filter((m) => m.type === 'monster' && m.hp > 0 && !G.initOrd.some((p) => p.id === m.id) && !isUnseen(m)
+    && heroes.some((h) => tokDist(m, h) <= FOE_SIGHT && !sightBlocked(m, h)));
+  if (!foes.length) return;
+  const first = !inFight();
+  foes.forEach(joinFight);
+  if (first && inFight()) log('⚔ Des ennemis vous ont vus : le combat commence !', 'atk');
+  commit();
+}
+setInterval(() => { try { wakeFoes(); } catch (e) { console.warn('Tours :', e); } }, 1500);
 
 /** Cases que le jeton peut atteindre ce tour : Map(index de case → distance). Murs, portes fermées et ennemis bloquent. */
 function moveReach(t, max = moveLeft(t), through = false) {      // `through` : compte les portes fermées et les créatures comme des passages
@@ -916,9 +970,10 @@ function storeMap() {
 async function saveMap() {
   const s = accountDB().sessions[G.ses], cur = savedMaps().find((m) => m.id === G.mapId);
   const name = s && G.isMJ ? ((await askText('Nom de la carte ?', cur ? cur.name : 'Carte ' + (savedMaps().length + 1))) || '').trim().slice(0, 40) : '';
-  if (!name) return;
+  const now = accountDB().sessions[G.ses];                  // la base a pu être relue pendant la question
+  if (!name || !now) return;
   let m = savedMaps().find((x) => x.name === name);          // même nom = mise à jour
-  if (!m) { m = { id: floorOf(G.mapId) && !cur ? G.mapId : 'k' + Date.now(), name }; s.maps = [...savedMaps(), m]; }
+  if (!m) { m = { id: floorOf(G.mapId) && !cur ? G.mapId : 'k' + Date.now(), name }; now.maps = [...savedMaps(), m]; }
   rememberName(m.id);
   G.mapId = m.id;
   storeMap(); commit(); renderMaps();
@@ -943,8 +998,10 @@ async function openMap(id) {
 }
 
 async function deleteMap(id) {
-  const s = accountDB().sessions[G.ses], m = savedMaps().find((x) => x.id === id);
+  const m = savedMaps().find((x) => x.id === id);
   if (!m || !G.isMJ || !(await askYes(`Supprimer la carte « ${m.name} » de la liste ? La carte affichée ne change pas.`))) return;
+  const s = accountDB().sessions[G.ses];                    // la base a pu être relue pendant la question
+  if (!s) return;
   s.maps = savedMaps().filter((x) => x.id !== id);
   if (G.mapId === id && !floorOf(id)) G.mapId = '';
   commit(); renderMaps();
@@ -1110,7 +1167,10 @@ function onMapDown(e) {
     if (G.tool === 'sel') {
       G.selTok = t ? t.id : null;
       if (t) {
-        G.dragging = true; G.dragT = t;
+        const own = G.myChar && t.id === G.myChar.id && G.initOrd.length;      // le héros du MJ suit les mêmes règles que les autres
+        if (own && currentTurnId() !== t.id) notif('⚠ Ce n\'est pas le tour de votre héros.');
+        else if (own && !moveLeft(t)) notif('⚠ Déplacement épuisé pour ce tour.');
+        else { if (own) G.reach = G.walk = moveReach(t); G.dragging = true; G.dragT = t; }
         if (t.boss) showBoss(t);
         if (t.type === 'npc') _tap = { run: () => npcEdit(t.id) };
         if (G.chars[t.id]) { G.selCh = t.id; showChar(); rpTab('char'); renderSpellsTab(); renderGoldTab(); }
@@ -1137,7 +1197,7 @@ function onMapDown(e) {
   if (G.pTool === 'mv') {
     if (t && me && t.id === me.id) {
       const stuck = condWith(me, 'lock') || condWith(me, 'root');
-      if (stuck && !G.initOrd.length) {                      // hors combat, on peut se libérer en réessayant
+      if (stuck && !inFight()) {                      // hors combat, on peut se libérer en réessayant
         shakeOff(me); commit();
         return notif(hasCond(me, stuck.key) ? `⚠ ${stuck.name} : raté, réessayez.` : '✨ Vous êtes libre !');
       }
@@ -1165,7 +1225,7 @@ function onMapMove(e) {
   const t = G.dragT;
   if (gx === t.gridX && gy === t.gridY) return;
   if (!inWorld(gx, gy)) return;
-  if (!G.isMJ && (G.walk ? !G.walk.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
+  if ((!G.isMJ || G.walk) && (G.walk ? !G.walk.has(gy * WORLD.w + gx) : solidCells().has(gy * WORLD.w + gx))) return;
   if (G.tokens.some((k) => k !== t && k.guard !== t.id && k.gridX === gx && k.gridY === gy)) return;
   const trap = !G.isMJ && trapOnWay(t.gridX, t.gridY, gx, gy);
   t.gridX = trap ? trap.gx : gx; t.gridY = trap ? trap.gy : gy; _dragMoved = true;
@@ -1247,7 +1307,7 @@ function openTpop(id, x, y) {
 /** Trois échecs aux jets de mort : seul le MJ peut relever ce héros. */
 const isDead = (t) => !!t && t.hp <= 0 && Array.isArray(t.ds) && t.ds[1] >= 3;
 /** En combat, un joueur se soigne avec une potion, un sort ou une capacité, pas d'un clic. */
-const freeHeal = () => G.isMJ || (allowed('heal') && (!G.initOrd.length || void notif('⚠ En combat, utilisez une potion ou un sort de soin.')));
+const freeHeal = () => G.isMJ || (allowed('heal') && (!inFight() || void notif('⚠ En combat, utilisez une potion ou un sort de soin.')));
 
 /** Soin (delta > 0) ou dégâts : met à jour le jeton et sa fiche. `label` remplace le début de la ligne du journal. */
 function applyHp(t, delta, label) {
@@ -1525,7 +1585,7 @@ function doAtk(src, tgt) {
   });
   // Le garde du corps frappe la même cible, une fois par tour
   if (!G.hasActed[src.id]) guardsOf(src.id).forEach((g) => {
-    if (tgt.hp > 0 && !condWith(g, 'lock') && tokDist(g, tgt) <= g.attackRange && !sightBlocked(g, tgt)) strike(g, tgt, { name: 'lance', hit: g.atk, dice: g.dmgNd, faces: g.dmgDd, dmg: GUARD.dmg, quiet: true });
+    if (tgt.hp > 0 && !condWith(g, 'lock') && tokDist(g, tgt) <= g.attackRange && !sightBlocked(g, tgt)) strike(g, tgt, { name: g.pet ? 'morsure' : 'lance', hit: g.atk, dice: g.dmgNd, faces: g.dmgDd, dmg: g.pet ? PET.dmg : GUARD.dmg, quiet: true });
   });
 }
 
@@ -1646,6 +1706,7 @@ function rollInit(t) {
 /** Un jeton arrive pendant un combat : il prend place dans l'ordre du tour. */
 function joinFight(t) {
   if (!G.initOrd.length || G.initOrd.some((p) => p.id === t.id)) return;
+  if (t.type === 'monster' && !inFight() && isUnseen(t)) return;      // tours d'exploration : un monstre caché n'entre en jeu qu'une fois vu
   const p = rollInit(t), at = G.initOrd.findIndex((k) => k.roll < p.roll), i = at < 0 ? G.initOrd.length : at;
   G.initOrd = [...G.initOrd.slice(0, i), p, ...G.initOrd.slice(i)];
   if (i <= G.turnIdx) G.turnIdx++;
@@ -1692,10 +1753,13 @@ function nextTurn() {
 /** Termine le combat : attaques illimitées, états effacés sauf le poison. */
 function endCombat() {
   if (!G.initOrd.length) return notif('Aucun combat en cours.');
+  const fight = inFight();
+  if (!fight && ruleOn('tpt')) return notif('Pour un déplacement libre hors combat, décochez « Tour par tour » dans Droits des joueurs.');
   G.initOrd = []; G.turnIdx = -1; G.hasActed = {};
-  G.tokens.forEach((t) => { if (t.cond) t.cond = t.cond.filter((c) => c === '☠'); });
-  log('🕊 Fin du combat.', 'sy');
+  if (fight) G.tokens.forEach((t) => { if (t.cond) t.cond = t.cond.filter((c) => c === '☠'); });
+  log(fight ? '🕊 Fin du combat.' : '🕊 Fin du tour par tour : déplacement libre.', 'sy');
   updTurn(); commit();
+  if (fight) ensureTurns();                                  // après un combat, on reprend chacun son tour
 }
 
 function endTurn() {
@@ -1725,6 +1789,7 @@ function updTurn() {
   qs('init-strip').innerHTML = alive.map((k) => `<span class="is${k.id === id ? ' on' : ''}${k.type === 'monster' ? ' mon' : ''}" title="${esc(k.name)}">${avHTML(k.avatar, k.isImg)}</span>`).join('');
   if (!t) {
     bar.style.display = 'none'; qs('turndisp').textContent = ''; qs('turn-status').textContent = '';
+    if (G.isMJ && G.inGame && ruleOn('tpt')) setTimeout(ensureTurns, 0);      // un héros est arrivé : les tours commencent
     return;
   }
   const mine = !!(G.myChar && G.myChar.id === id);
@@ -1766,7 +1831,7 @@ function longRest() {
 
 /** Repos court : un dé de vie (+ CON) tous les deux niveaux, capacités « repos court », magie des Occultistes. */
 function shortRest() {
-  if (G.initOrd.length) return notif('⚠ Pas de repos pendant un combat.');
+  if (inFight()) return notif('⚠ Pas de repos pendant un combat.');
   Object.values(G.chars).forEach((c) => {
     const n = Math.ceil(c.level / 2), t = tokById(c.id);
     if (isDead(t)) return;
@@ -1814,8 +1879,9 @@ function levelUp(id) {
 
 /** Bouton « XP » (MJ, ou joueurs s'il l'autorise) : récompense libre, pour une quête par exemple. */
 async function rewardXp(id) {
-  const ch = G.chars[id], n = canEdit(ch) && allowed('xp') ? parseInt(await askText(`Expérience pour ${ch.name} ?`, '100'), 10) : 0;
-  if (!(n > 0)) return;
+  const n = canEdit(G.chars[id]) && allowed('xp') ? parseInt(await askText(`Expérience pour ${G.chars[id].name} ?`, '100'), 10) : 0;
+  const ch = G.chars[id];                                    // relu : la partie a pu être mise à jour pendant la question
+  if (!(n > 0) || !ch) return;
   log(`✨ ${ch.name} gagne ${n} XP`, 'gld');
   giveXp(ch, n);
   persist(); showChar();
@@ -1871,6 +1937,7 @@ function useAbility(id, name) {
   const fight = G.initOrd.length > 0;
   if (fight && currentTurnId() !== id) return notif('⚠ Pas votre tour !');
   if ((a.act || a.move) && !fight) return notif('Cette capacité sert pendant un combat.');
+  if (a.pet && guardsOf(id).some((k) => k.pet)) return notif('Votre compagnon est déjà là.');
   if (a.act && !G.hasActed[id]) return notif('Agissez d\'abord : cette capacité vous rendra une action.');
   if (a.fx) {
     if (fight && G.hasActed[id]) return notif('⚠ Vous avez déjà agi ce tour !');
@@ -1883,6 +1950,7 @@ function useAbility(id, name) {
   log(`✨ ${ch.name} : ${name}`, 'hl');
   if (a.heal) applyHp(t, castDamage(a.heal, name) + ch.level);
   if (a.cond) addCond(t, a.cond);
+  if (a.pet) hireGuard(ch, t, true);
   if (a.act) G.hasActed[id] = Math.max(0, Math.min(+G.hasActed[id], maxAttacks(ch)) - a.act);
   if (a.move) G.hasActed['mv_' + id] = (+G.hasActed['mv_' + id] || 0) - moveSpeed(ch);
   if (a.mana) {
@@ -2254,7 +2322,7 @@ function renderGoldTab() {
     <h4 class="lp-h">Équipement · CA ${ch.ac}</h4>
     <div class="inv-item"><span>${ico(ch.weapon.name, ch.weapon.icon)} ${esc(ch.weapon.name)}</span><small>arme en main</small></div>
     ${worn.map(([slot, n]) => `<div class="inv-item"><span>${ico(itemIcon(n))} ${esc(n)}</span>${edit ? `<button class="btn-sm" onclick="unequip(${id},${jsArg(slot)})">Retirer</button>` : ''}</div>`).join('')}
-    <h4 class="lp-h">Inventaire</h4>
+    <h4 class="lp-h">Inventaire <small title="Au-delà : 2 cases de moins par tour. Un sac en porte plus.">${inv.length} / ${carryMax(ch) === Infinity ? '∞' : carryMax(ch)}${overloaded(ch) ? ' · ⚠ surchargé' : ''}</small></h4>
     ${inv.length ? inv.map((it, i) => `<div class="inv-item"><span>${ico(itemIcon(it))} ${esc(it)}</span>${edit ? `<span class="inv-btns">${useBtn(it, i)}${pals.length ? `<button class="btn-sm" title="Donner" aria-label="Donner" onclick="giveItem(${id},${i})">🎁</button>` : ''}<button class="btn-sm danger" aria-label="Jeter" onclick="removeItem(${id},${i})">✕</button></span>` : ''}</div>`).join('') : '<div class="empty">Inventaire vide</div>'}
     ${pals.length ? `<div class="give-row"><label for="give-to">Donner à</label><select class="inp sm" id="give-to" onchange="_giveTo=this.value">${pals.map((c) => `<option value="${esc(c.id)}"${c.id === _giveTo ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
       <input class="inp sm" id="give-n" type="number" min="1" max="${ch.gold}" value="${Math.min(10, ch.gold)}" aria-label="Pièces d'or à donner"><button class="btn-sm" onclick="giveGold(${id})">💰 Donner l'or</button></div>` : ''}
@@ -2366,7 +2434,7 @@ function applyUse(ch, name, page) {      // `page` : texte déjà écrit, pour u
   const u = useOf(name), t = tokById(ch.id), no = (msg) => { notif(msg); return false; };
   if (t && t.ds && t.ds[1] >= 3) return no('☠ Ce personnage est mort.');
   if (ch.hp <= 0 && !u.heal && !u.sleep) return no('⚠ Ce personnage est à terre.');
-  if (G.initOrd.length && (u.sleep || u.guard || u.plant)) return no('⚠ Pas pendant un combat.');
+  if (inFight() && (u.sleep || u.guard || u.plant)) return no('⚠ Pas pendant un combat.');
   if (u.daily && (ch.used || {})[name]) return no('⚠ Déjà utilisé : il faut un repos long.');
   if (u.fx) { closeAllPopups(); castSpell(name, name, u.fx); return false; }              // la flasque disparaît une fois lancée
 
@@ -2611,7 +2679,10 @@ function mjCastSpell(i) {
 }
 
 async function deleteMJSpell(i) {
-  if (!(await askYes('Supprimer ce sort de la session ?'))) return;
+  const want = G.customSpells[i] && G.customSpells[i].name;
+  if (!want || !(await askYes('Supprimer ce sort de la session ?'))) return;
+  i = G.customSpells.findIndex((x) => x.name === want);      // la liste a pu changer pendant la question
+  if (i < 0) return;
   const [{ name }] = G.customSpells.splice(i, 1);
   Object.values(G.chars).forEach((c) => { if (Array.isArray(c.spells) && !(SPELLS[c.cls] || []).includes(name)) c.spells = c.spells.filter((n) => n !== name); });
   syncCharsToAccounts();
@@ -2694,6 +2765,8 @@ function setRight(key, on) {
   G.rules = { ...G.rules, [key]: on };
   log(`📜 Joueurs — ${r.name.toLowerCase()} : ${on ? 'autorisé' : 'interdit'}`, 'sy');
   persist();
+  if (key === 'tpt' && on) ensureTurns();
+  if (key === 'tpt' && !on && G.initOrd.length && !inFight()) endCombat();      // retour au déplacement libre
 }
 
 function openRules(tab) {

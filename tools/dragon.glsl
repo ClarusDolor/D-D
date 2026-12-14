@@ -42,6 +42,8 @@ Hit gH; vec3 gE; float gK;   // gE : place sur le corps (tour, longueur, rayon) 
 vec2 gA;                     // place sur l'aile (angle depuis le poignet, distance)
 float gN; vec3 gV;           // écailles par tour ; écaille au point touché (hauteur, creux, numéro)
 void muscle(float d,float k){ gH.d=smin(gH.d,d,k); }   // gonfle la chair sans toucher au sens des écailles
+/** Muscle allongé le long d'un os : il s'épaissit au milieu et s'affine vers les tendons. */
+float fuseau(vec3 p,vec3 a,vec3 b,float r1,float r2,float g){ vec3 d=b-a; float t=clamp(dot(p-a,d)/dot(d,d),0.,1.); return length(p-a-d*t)-mix(r1,r2,t)-g*sin(PI*sqrt(t))*(1.-t*.3); }
 void add(float d,float m,vec2 uv){ if(d<gH.d) gH=Hit(d,m,0.,uv); }
 void flesh(float d,float k){ float o=gH.d,m=smin(o,d,k); gK*=smoothstep(-k*.5,k,d-o); if(d<o) gH=Hit(m,1.,gH.m==1.&&o-d<k?gH.s*smoothstep(k,0.,o-d):0.,gH.uv); else gH.d=m; }
 
@@ -78,21 +80,21 @@ void foot(vec3 f,vec3 p,float s,vec3 fw){ // quatre doigts griffus
 void legs(vec3 p){
   float sg=p.z<0.?1.:0.; vec3 q=vec3(p.xy,abs(p.z)); float b=length(q-vec3(.5,.8,.8))-2.35; if(b>.4){ gH.d=min(gH.d,b); return; }
   vec3 w=q; w.x+=sg*.42; // avant : une patte en retrait de l'autre
-  muscle(ell(w-vec3(-.36,1.78,.60),vec3(.48,.70,.36)),.30);                                   // épaule
-  limb(w,vec3(-.42,1.56,.80),vec3(.04,.74,1.00),.31,.19,.17,1.); muscle(ell(w-vec3(-.10,1.18,.98),vec3(.20,.42,.17)),.07); muscle(ell(w-vec3(.12,1.06,.90),vec3(.15,.34,.15)),.06);
-  limb(w,vec3(.04,.74,1.00),vec3(-.62,-.32,1.00),.19,.110,.09,2.); muscle(ell(w-vec3(-.14,.46,1.06),vec3(.15,.36,.15)),.06); muscle(ell(w-vec3(-.20,.40,.90),vec3(.12,.34,.12)),.05); muscle(cone(w,vec3(-.02,.50,.98),vec3(-.50,-.28,.95),.05,.035),.05);
+  muscle(ell(w-vec3(-.36,1.78,.60),vec3(.46,.70,.34)),.36);                                   // épaule
+  limb(w,vec3(-.42,1.56,.80),vec3(.04,.74,1.00),.31,.19,.17,1.); muscle(fuseau(w,vec3(-.36,1.50,.86),vec3(.02,.80,1.02),.20,.10,.07),.14);
+  limb(w,vec3(.04,.74,1.00),vec3(-.62,-.32,1.00),.19,.110,.09,2.); muscle(fuseau(w,vec3(.02,.68,1.00),vec3(-.52,-.20,1.00),.15,.07,.05),.12);
   add(cone(w,vec3(.10,.78,1.0),vec3(.52,.92,1.10),.085,.004),3.,w.xy*3.); add(cone(w,vec3(.0,.50,1.04),vec3(.26,.50,1.12),.05,.003),3.,w.xy*3.);
   foot(vec3(-.70,-.46,1.01),w,1.75,normalize(vec3(-1.,0.,.16)));
   w=q; w.x-=sg*.38; // arrière : fléchies, prêtes à bondir
-  muscle(ell(w-vec3(1.62,.78,.66),vec3(.64,.70,.42)),.26);
-  limb(w,vec3(1.72,.78,.74),vec3(1.06,.26,1.12),.42,.23,.16,3.); muscle(ell(w-vec3(1.36,.52,1.06),vec3(.38,.26,.20)),.07); muscle(ell(w-vec3(1.58,.36,1.04),vec3(.34,.22,.18)),.06);
-  limb(w,vec3(1.06,.26,1.12),vec3(1.86,-.08,1.08),.22,.115,.09,4.); muscle(ell(w-vec3(1.40,.15,1.12),vec3(.32,.14,.14)),.06); muscle(cone(w,vec3(1.30,.0,1.10),vec3(1.84,-.14,1.08),.07,.03),.04);
+  muscle(ell(w-vec3(1.62,.78,.66),vec3(.62,.68,.40)),.34);
+  limb(w,vec3(1.72,.78,.74),vec3(1.06,.26,1.12),.42,.23,.16,3.); muscle(fuseau(w,vec3(1.70,.74,.82),vec3(1.10,.28,1.10),.32,.17,.06),.16);
+  limb(w,vec3(1.06,.26,1.12),vec3(1.86,-.08,1.08),.22,.115,.09,4.); muscle(fuseau(w,vec3(1.10,.22,1.10),vec3(1.80,-.08,1.08),.17,.08,.05),.12);
   limb(w,vec3(1.86,-.08,1.08),vec3(1.52,-.42,1.08),.15,.135,.06,5.); add(cone(w,vec3(1.90,-.06,1.08),vec3(2.22,.10,1.10),.07,.004),3.,w.xy*3.);
   foot(vec3(1.40,-.46,1.09),w,1.75,normalize(vec3(-1.,0.,.22))); }
 
 /* ---------- Ailes ---------- */
 float poly(vec2 q){ float d=dot(q-W[0],q-W[0]),s=1.; for(int i=0,j=WN-1;i<WN;j=i,i++){ vec2 e=W[j]-W[i],w=q-W[i],b=w-e*clamp(dot(w,e)/dot(e,e),0.,1.); d=min(d,dot(b,b)); bvec3 c=bvec3(q.y>=W[i].y,q.y<W[j].y,e.x*w.y>e.y*w.x); if(all(c)||all(not(c))) s*=-1.; } return s*sqrt(d); }
-float cup(vec2 q){ return .085*dot(q-vec2(.6,1.3),q-vec2(.6,1.3))-.1; }                       // creux général de l'aile
+float cup(vec2 q){ return .045*dot(q-vec2(.9,1.2),q-vec2(.9,1.2))-.06; }                       // creux général de l'aile
 void wing(vec3 p){
   float sg=p.z<0.?-1.:1.; vec3 q3=vec3(p.xy,abs(p.z)); float k=1.50; vec3 O=vec3(-.10,2.36,.40);
   vec3 X=normalize(sg>0.?vec3(.90,-.22,.40):vec3(.76,.64,.10)),Y=normalize(sg>0.?vec3(.32,1.,.16):vec3(-.64,.76,.34)); Y=normalize(Y-X*dot(X,Y)); vec3 N=cross(X,Y);
@@ -102,8 +104,8 @@ void wing(vec3 p){
   for(int i=3;i<7;i++){ vec2 a=B[2],e=B[i]-a; float t=clamp(dot(q-a,e)/dot(e,e),0.,1.); f=min(f,length(q-a-e*t-vec2(-e.y,e.x)*.10*t*(1.-t)*2.)); }
   { vec2 a=B[0],e=B[1]-a; float t=clamp(dot(q-a,e)/dot(e,e),0.,1.); f=min(f,length(q-a-e*t)); a=B[1]; e=B[2]-a; t=clamp(dot(q-a,e)/dot(e,e),0.,1.); f=min(f,length(q-a-e*t)); }
   vec2 w=q-B[2]; an=atan(w.y,w.x); float far=length(w);
-  float z=lz+.17*(1.-exp(-f*f*9.))+.010*sin(an*46.+2.*sin(far*3.))*smoothstep(.0,.25,f)*smoothstep(.2,1.4,far);
-  float d=poly(q)+smoothstep(.12,.40,f)*(.11*smoothstep(.50,.82,n2(q*3.3+3.))+.05*n2(q*9.)); float mem=smax(abs(z)-.026,d,.03); if(mem*k*.55<gH.d) gA=vec2(an,far); add(mem*k*.55,2.,vec2(f,d));
+  float z=lz+.11*(1.-exp(-f*f*9.))+.006*sin(an*38.+1.5*sin(far*2.))*smoothstep(.0,.25,f)*smoothstep(.2,1.4,far);
+  float d=poly(q)+.008*(n2(q*7.)-.5); float mem=smax(abs(z)-.026,d,.03); if(mem*k*.55<gH.d) gA=vec2(an,far); add(mem*k*.55,2.,vec2(f,d));   // bord net : plus de trous ni de coulures
   vec3 u=vec3(q,lz); float a=cone(u,vec3(B[0],0.),vec3(B[1],.03),.15,.10); a=smin(a,ell(u-vec3(mix(B[0],B[1],.45),.0),vec3(.17,.22,.13)),.12); a=smin(a,cone(u,vec3(B[1],.03),vec3(B[2],0.),.105,.06),.06); a=smin(a,length(u-vec3(B[2],0.))-.075,.05);
   for(int i=3;i<7;i++){ vec2 e=B[i]-B[2],m=B[2]+e*.5+vec2(-e.y,e.x)*.10; vec2 h=bez(u,vec3(B[2],0.),vec3(m,0.),vec3(B[i],0.)); float j=exp(-90.*(h.y-.42)*(h.y-.42))+exp(-120.*(h.y-.74)*(h.y-.74)); a=smin(a,h.x-mix(.048,.007,sqrt(h.y))-.010*j*(1.-h.y*.6),.03); }
   { float o=gH.d,x=a*k*.75; bool c=x<o; float mm=gH.m; gE=c?vec3(an*2.,far*9.,.09):gE; gN=c?40.:gN; gK=c?0.:gK; gH.d=smin(o,x,.13); if(c){ gH.m=min(B[2].y,q.y)<B[2].y&&q.x<.75&&f<.16&&far>.2&&q.y<B[2].y-.1&&q.x<.62?1.:2.; gH.s=0.; gH.uv=vec2(f,-1.); gA=vec2(an,far); } } vec2 h=bez(u,vec3(B[2],0.),vec3(B[2]+vec2(-.02,.17),.02),vec3(B[2]+vec2(-.20,.26),.05)); add((h.x-mix(.042,.003,h.y))*k*.75,3.,vec2(h.y*6.,0.)); }
@@ -167,7 +169,10 @@ Hit map(vec3 p){
   float b=length(p-vec3(1.,2.1,.4))-6.3; if(b>.6) return Hit(min(b,o),4.,0.,p.xz);
   spine(p); muscle(ell(p-vec3(-.52,1.78,0.),vec3(.74,.86,.62)),.25); legs(p); head(p); wing(p);
   if(gH.m<1.5){ if(gH.d<.07){ gV=peau(p); gH.d-=gV.x; } else gH.d-=.05; }                       // les écailles ont une vraie épaisseur
-  else if(gH.m<2.5){ if(gH.d<.09){ vec2 u=gA+.22*vec2(fb3(p*1.7,3)-.5,fb3(p*1.7+6.,3)-.5); float a=1.-abs(2.*n2(vec2(u.x*11.,u.y*1.7))-1.),b=1.-abs(2.*n2(vec2(u.x*21.+4.,u.y*6.))-1.),c=1.-abs(2.*fbm(u*vec2(20.,17.),3)-1.); gV=vec3(0.,a,b); float e=smoothstep(.0,.16,-gH.uv.y*step(gH.uv.y,-.0001)+.04); e*=smoothstep(.06,.50,gA.y); gH.d-=e*(.026*a*a*a+.011*b*b+.009*c*c)+.003*fb3(p*26.,2); } else gH.d-=.04; }
+  else if(gH.m<2.5){ if(gH.d<.09){ // membrane de cuir tendue : plis fins qui rayonnent du poignet, grain très léger
+      vec2 u=gA+.05*vec2(n3(p*2.)-.5,n3(p*2.+6.)-.5); float a=.5+.5*sin(u.x*30.+2.*n2(vec2(u.x*4.,u.y*1.3))),b=.5+.5*sin(u.x*71.+u.y*3.);
+      gV=vec3(0.,a,b); float e=smoothstep(.0,.16,-gH.uv.y*step(gH.uv.y,-.0001)+.04)*smoothstep(.06,.50,gA.y)*smoothstep(.02,.14,gH.uv.x);
+      gH.d-=e*(.006*a*a+.002*b)+.0012*fb3(p*34.,2); } else gH.d-=.04; }
   if(o<gH.d) gH=Hit(o,4.,0.,p.xz); return gH; }
 
 vec3 nor(vec3 p,float e){ vec3 n=vec3(0.); for(int i=0;i<4;i++){ vec3 k=2.*vec3(float(((i+3)>>1)&1),float((i>>1)&1),float(i&1))-1.; n+=k*map(p+k*e).d; } return normalize(n); }
@@ -222,7 +227,7 @@ vec3 peau(vec3 p){
   if(k<.5){ v=gravier(p); v.x*=.17/gSc*1.5; }
   else { float N=gN,po=0.,am=.36; if(gN>50.&&abs(gE.x)<.95+.22*(n3(p*9.)-.5)){ N=28.; po=.85; am=.36; } v=tuiles(gE,p,N,po); v.x*=min(gE.z*2.*PI/N*am,.062); }     // grandes plaques sur le dos
   { float u=gH.uv.y*4.2+.10*n3(p*6.),pl=fract(u); v.x*=1.-.45*s; v.x+=s*.030*pl*smoothstep(1.,.88,pl); v.y=mix(v.y,smoothstep(0.,.16,pl)*smoothstep(1.,.93,pl),s); }      // plaques du ventre, qui se recouvrent
-  v.x+=.022*(1.-abs(2.*fb3(p*vec3(3.6,2.0,3.6)+2.,4)-1.))-.012+.006*fb3(p*13.,3); return v; }             // plis et tendons sous les écailles
+  v.x+=.009*(1.-abs(2.*fb3(p*vec3(3.6,2.0,3.6)+2.,4)-1.))-.005+.004*fb3(p*13.,3); return v; }             // plis et tendons sous les écailles
 float relief(vec3 p){ // petit relief de surface
   if(gM<3.5) return .010*fb3(vec3(p.x*11.,p.y*46.,p.z*30.),4);
   return .05*fb3(p*6.,6)+.02*(1.-abs(2.*fb3(p*13.,4)-1.)); }
@@ -242,7 +247,7 @@ vec3 albedo(Hit h,vec3 p,out float ro,out float f0){
     al*=.50+.66*v.z; al=mix(al,al*1.5+vec3(.016,.012,.008),smoothstep(.45,1.,v.z)*.6);                    // bout des écailles usé
     al=mix(al,vec3(.105,.078,.056)*(.4+.8*ns)*(.6+.6*v.z),h.s*.62); al*=mix(.42,1.,v.y)*(.78+.44*fin);
     al=mix(al,vec3(.075,.066,.058),smoothstep(.55,.8,fin)*.22); ro=.22+.30*fin; f0=.065; }
-  else if(h.m<2.5){ map(p); al=mix(vec3(.013,.010,.010),vec3(.034,.018,.015),ns)*(.55+.55*gV.y+.35*gV.z)*(.7+.6*fb3(p*9.,3)); ro=.27+.22*ns; f0=.06; }
+  else if(h.m<2.5){ map(p); al=mix(vec3(.016,.011,.010),vec3(.030,.017,.014),ns)*(.80+.25*gV.y+.10*gV.z)*(.88+.24*fb3(p*9.,3)); ro=.27+.22*ns; f0=.06; }
   else if(h.m<3.5){ if(h.uv.y>50.){ al=mix(vec3(.30,.22,.13),vec3(.62,.55,.42),smoothstep(0.,.6,h.uv.x)); ro=.25; } else { al=mix(vec3(.060,.046,.036),vec3(.014,.012,.012),smoothstep(1.,7.,h.uv.x+2.*fb3(p*6.,3)))*(.55+.9*n2(vec2(h.uv.x*7.+fb3(p*14.,2)*2.,3.)))*(.6+.7*fb3(p*29.,3)); ro=.30; } f0=.05; }
   else if(h.m<4.5){ float k=fb3(p*2.6,6); al=mix(vec3(.022,.020,.020),vec3(.070,.060,.053),k); al=mix(al,vec3(.48,.51,.57),smoothstep(.62,.80,nY+.12*fb3(p*4.,4))*smoothstep(.46,.56,fb3(p*1.3+2.,4))*.8); ro=.8; f0=.03; }
   else if(h.m<5.5){ float r=length(h.uv)/.05; al=mix(vec3(.95,.46,.05),vec3(.30,.06,.01),smoothstep(.1,.85,r))*(.7+.6*n2(vec2(atan(h.uv.y,h.uv.x)*9.,r*2.))); al*=smoothstep(.06,.13,abs(h.uv.x)/.05+.05*r); ro=.06; f0=.06; gEm=.9; }
@@ -261,9 +266,9 @@ vec3 trace(vec3 ro,vec3 rd,vec3 bg,float t0){
   vec3 c=direct(o,n,al)+al*gEm;
   if(h.m<1.5) c+=al*vec3(1.,.25,.12)*.02;                                                         // chair : un peu de lumière sous la peau
   if(h.m>1.5&&h.m<2.5){ // la lumière traverse la membrane
-    map(p); vec2 w2=gA+vec2(.05,.22)*(vec2(fb3(p*2.4,4),fb3(p*2.4+7.,4))-.5); float vn=smoothstep(0.,.07,abs(n2(vec2(w2.x*8.,w2.y*1.1))-.5)),v2=smoothstep(0.,.10,abs(n2(vec2(w2.x*23.+3.,w2.y*3.4))-.5));   // veines : elles partent du poignet
+    map(p); vec2 w2=gA+vec2(.05,.22)*(vec2(fb3(p*2.4,4),fb3(p*2.4+7.,4))-.5); float vn=smoothstep(0.,.10,abs(sin(w2.x*11.+.9*n2(vec2(w2.y*2.2,w2.x*3.))))),v2=smoothstep(0.,.14,abs(sin(w2.x*29.+w2.y*.8+1.4*n2(vec2(w2.y*4.,w2.x*6.)))));   // veines : elles partent du poignet en rayons, sans boucles
     vec3 l=normalize(SUN+ball()*.08); float w=abs(dot(g,l)); vec3 q=p-g*sign(dot(g,V))*.13;
-    vec3 tr=vec3(.060,.0110,.0045)*(.45+.55*vn)*(.72+.28*v2)*(1.-.45*gV.y)*(.7+.6*fb3(p*8.,3))*(.35+1.2*smoothstep(.25,.75,fb3(p*1.3+2.,4)))*(.25+.75*smoothstep(0.,.42,h.uv.x)); c+=tr*(CS*.42*w*vis(q,l,7.)+env(normalize(-V+ball()*.6))*.8); }
+    vec3 tr=vec3(.060,.0110,.0045)*(.45+.55*vn)*(.72+.28*v2)*(1.-.25*gV.y)*(.88+.24*fb3(p*5.,3))*(.62+.30*fb3(p*1.1+2.,3))*(.20+.80*smoothstep(0.,.42,h.uv.x))*(.45+.55*smoothstep(0.,.12,-h.uv.y)); c+=tr*(CS*.42*w*vis(q,l,7.)+env(normalize(-V+ball()*.6))*.8); }   // bord plus épais, donc plus sombre
   // lumière du ciel et rebonds
   vec3 d=cosd(n); if(dot(d,g)<0.&&dot(g,V)>0.) d=reflect(d,g); float tt=march(o,d,.012,5.,60);
   if(tt<0.) c+=al*env(d)*2.1; else { vec3 q=o+d*tt; Hit k=map(q); float a,b; vec3 a2=k.m<1.5?vec3(.13,.03,.02):k.m<2.5?vec3(.14,.03,.02):vec3(.10,.09,.085); vec3 m=nor(q,.004); c+=al*(direct(q+m*.006,m,a2)+a2*env(m)*.8); }

@@ -27,10 +27,14 @@ for (let i = 1; i < spine.length - 1; i++) {
 len.push(len[len.length - 1]); cnf.push(cnf[cnf.length - 1]);
 
 // Aile : épaule, coude, poignet, bout des doigts. Le bord est creusé entre deux doigts.
-const bones = [[0, 0], [.46, .72], [.22, 1.95]], tips = [[1.30, 3.10], [2.75, 2.35], [3.25, 1.05], [2.90, -.25], [1.20, -1.05]];
+const bones = [[0, 0], [.46, .72], [.22, 1.95]], tips = [[1.30, 3.10], [2.75, 2.35], [3.25, 1.05], [2.90, -.25], [1.45, -.55]];   // la dernière pointe remonte : le bas de l'aile reste tendu
 const outline = [...bones]; { const [a, b] = [bones[2], tips[0]], e = [b[0] - a[0], b[1] - a[1]]; for (let j = 1; j <= 6; j++) { const t = j / 6; outline.push([a[0] + e[0] * t - e[1] * .2 * t * (1 - t), a[1] + e[1] * t + e[0] * .2 * t * (1 - t)]); } }   // bord d'attaque : il suit l'os
 for (let i = 1; i < tips.length; i++) {
   const [a, b] = [tips[i - 1], tips[i]], m = [0, 1].map((k) => ((a[k] + b[k]) / 2) * .52 + bones[2][k] * .48);
+  for (let j = 1; j <= 8; j++) { const t = j / 8; outline.push([0, 1].map((k) => (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * m[k] + t * t * b[k])); }
+}
+{ // bord de fuite, de la dernière pointe jusqu'au flanc : creusé vers le haut, comme les autres
+  const a = tips[tips.length - 1], b = [.06, -.18], m = [(a[0] + b[0]) / 2 * .70 + bones[1][0] * .30, (a[1] + b[1]) / 2 * .70 + bones[1][1] * .30];
   for (let j = 1; j <= 8; j++) { const t = j / 8; outline.push([0, 1].map((k) => (1 - t) ** 2 * a[k] + 2 * t * (1 - t) * m[k] + t * t * b[k])); }
 }
 const B = [...bones, ...tips.slice(0, 4)], SPP = 4;

@@ -202,9 +202,13 @@
 
       <!-- Outils du MJ -->
       <div id="mjtools">
+        <!-- En premier : jouer à deux sans vrai MJ -->
+        <button class="btn-sm wide story-btn" onclick="openStory()" title="Le site invente l'histoire et la raconte : pratique sans vrai MJ">📖 Histoire automatique</button>
+        <button class="btn-sm wide" onclick="openModal('modal-pick-char')" title="Le MJ joue aussi son héros">🧙 Jouer aussi un héros</button>
         <button class="btn-sm wide" onclick="openRules('droits')" title="Or, XP, niveau, soins, boutique…">⚖ Droits des joueurs</button>
         <button class="btn-sm wide" onclick="npcEdit()" title="Personnage avec qui les héros peuvent parler">🎭 Créer un PNJ</button>
         <button class="btn-sm wide" onclick="openGen()" title="Donjon, grotte ou forêt, avec décor, coffres et monstres">🎲 Carte au hasard</button>
+        <button class="btn-sm wide" onclick="openWorld()" title="Villages et donjons reliés par des routes, voyages et rencontres">🗺 Carte du monde</button>
         <h4 class="lp-h">Outils Carte</h4>
         <div class="tool-grid" id="tool-grid">
           <button class="tbtn on" data-tool="sel"   onclick="setTool('sel')">↖ Sélect.</button>
@@ -336,10 +340,14 @@
       <button onclick="openNotes()">📝 Notes</button>
       <button onclick="openSpellsMJ()">✨ Sorts</button>
       <button onclick="goHome()">🏠 Accueil</button>
+      <button onclick="openWorld()">🗺 Monde</button>
+      <button class="story-btn" onclick="openStory()" title="Le site invente l'histoire et la raconte">📖 Histoire auto</button>
       <button class="full" onclick="openJournal()">📋 Journal de campagne</button>
     </nav>
     <nav class="lp-nav" id="player-nav">
       <button class="full" onclick="openJournal()">📋 Journal de campagne</button>
+      <button onclick="openWorld()">🗺 Monde</button>
+      <button onclick="openStory()">📖 Histoire</button>
       <button onclick="openRules()">📜 Règles</button>
       <button onclick="openShop()">🏪 Shop</button>
       <button onclick="goHome()">🏠 Accueil</button>
@@ -630,6 +638,24 @@
   </div>
 </div>
 
+<!-- ---- Carte du monde (contenu écrit par monde.js) ---- -->
+<div class="modal" id="modal-world">
+  <div class="modal-box xl">
+    <h3>🗺 Carte du monde</h3>
+    <div id="world-box"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-world')">Fermer</button>
+  </div>
+</div>
+
+<!-- ---- Histoire automatique (contenu écrit par histoire.js) ---- -->
+<div class="modal" id="modal-story">
+  <div class="modal-box wide">
+    <h3>📖 Histoire</h3>
+    <div id="story-box"></div>
+    <button class="btn-sm wide" onclick="closeModal('modal-story')">Fermer</button>
+  </div>
+</div>
+
 <!-- ---- Salon vocal ---- -->
 <div class="modal" id="modal-voice">
   <div class="modal-box">
@@ -796,5 +822,7 @@
 <script src="js/pieges.js"></script>
 <script src="js/ciel.js"></script>
 <script src="js/mj.js"></script>
+<script src="js/monde.js"></script>
+<script src="js/histoire.js"></script>
 </body>
 </html>

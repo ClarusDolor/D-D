@@ -168,7 +168,7 @@ const WEAPONS = [
   { name: 'Arts martiaux',    icon: '🥋', damage: { dice: 1, faces: 6 },  range: 1, stat: 'dex' },
   { name: 'Rayon magique',    icon: '🔮', damage: { dice: 1, faces: 10 }, range: 9, stat: 'int' },
   { name: 'Rapière',          icon: '🌟', damage: { dice: 1, faces: 8 },  range: 1, stat: 'dex' },
-  { name: 'Boule de feu',     icon: '🔥', damage: { dice: 8, faces: 6 },  range: 9, stat: 'int' },
+  { name: 'Boule de feu',     icon: '🔥', damage: { dice: 2, faces: 6 },  range: 9, stat: 'int' },   // 2d6 à chaque tour (le vrai sort, 8d6, reste dans les sorts)
   { name: 'Marteau de guerre',icon: '⚒️', damage: { dice: 1, faces: 8 },  range: 1, stat: 'for' },
   { name: 'Épée courte',      icon: '🗡', damage: { dice: 1, faces: 6 },  range: 1, stat: 'dex' },
   { name: 'Fouet',            icon: '📿', damage: { dice: 1, faces: 4 },  range: 2, stat: 'dex' },
@@ -343,8 +343,27 @@ const ABILITIES = [
   { name: 'Endurance pierreuse', icon: 'roche', race: 'Goliath', per: 'court', heal: '1d12', txt: 'Efface une partie des dégâts : 1d12 + niveau PV.' },
   { name: 'Assaut agressif', icon: 'bottes', race: 'Orc', per: 'court', move: true, txt: 'Double le déplacement de ce tour.' },
   { name: 'Sprint félin', icon: 'bottes', race: 'Tabaxi', per: 'court', move: true, txt: 'Double le déplacement de ce tour.' },
-  { name: 'Retraite dans la carapace', icon: 'bouclier', race: 'Tortle', per: 'court', cond: '🛡', txt: 'Protégé : +2 à la CA.' }
+  { name: 'Retraite dans la carapace', icon: 'bouclier', race: 'Tortle', per: 'court', cond: '🛡', txt: 'Protégé : +2 à la CA.' },
+  { name: 'Imitation', icon: 'œil', race: 'Kenku', per: 'court', fx: { hex: '👁', range: 6, save: 'sag' }, txt: 'Imite un cri ou une voix : une cible est Effrayée (jet de SAG).' },
+  { name: 'Changement d\'apparence', icon: 'masque', race: 'Changelin', per: 'long', cond: '🌫', txt: 'Prend un autre visage : Invisible pour les ennemis jusqu\'à sa prochaine attaque.' },
+  { name: 'Compagnon animal', icon: 'Loup', cls: 'Rôdeur', lvl: 3, per: 'long', pet: true, txt: 'Appelle un loup qui suit le héros et mord la même cible.' }
 ];
+
+/** Compagnon du Rôdeur (même fonctionnement que le garde du corps). */
+const PET = { name: 'Loup', avatar: 'Loup', hp: 11, ac: 13, dex: 15, atk: 4, dice: 2, faces: 4, dmg: 2, range: 1 };
+
+/** Compétences maîtrisées grâce à la race (début du nom de la race). Ajoutent le bonus de maîtrise au jet. */
+const RACE_SKILLS = {
+  'Humain': ['Perception'],
+  'Semi-Elfe': ['Persuasion', 'Perspicacité'],
+  'Halfelin Pied-léger': ['Discrétion'],
+  'Goliath': ['Athlétisme'],
+  'Kenku': ['Discrétion', 'Tromperie'],
+  'Changelin': ['Perspicacité', 'Tromperie']
+};
+
+/** Charge : nombre d'objets portés sans être ralenti. Au-delà : 2 cases de moins par tour. */
+const CARRY = { base: 20, 'Sac à dos': 35, 'Sac sans fond': Infinity };
 
 /**
  * États affichés au-dessus des jetons. `key` est enregistré dans la session.

@@ -92,7 +92,7 @@ function drawNpcBubbles(ctx, cs) {
 let _talkId = null;
 /** Bouton « Parler à… » quand mon héros est près d'un PNJ. Appelé à chaque dessin de la carte. */
 function updTalkBtn() {
-  const me = !G.isMJ && !G.initOrd.length && myTok();
+  const me = !G.isMJ && !inFight() && myTok();
   const near = me ? G.tokens.filter((t) => t.type === 'npc' && !fogHides(t) && npcNear(t, me)).sort((a, b) => tokDist(me, a) - tokDist(me, b))[0] : null;
   const key = near ? near.id : null, b = qs('npc-btn'), txt = near ? `Parler à ${near.name}` : '';
   if (key !== _talkId) { _talkId = key; renderAll(); }
@@ -177,7 +177,7 @@ function npcShop() {
 function npcHeal() {
   const t = talking(), me = myTok();
   if (!t) return;
-  if (G.initOrd.length) return notif('⚠ Pas pendant un combat.');
+  if (inFight()) return notif('⚠ Pas pendant un combat.');
   if (me.hp >= me.maxHP) return notif('Vous êtes déjà en pleine forme.');
   applyHp(me, me.maxHP - me.hp, `💚 ${t.name} soigne`);
   persist(); showChar();
